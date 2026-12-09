@@ -234,6 +234,51 @@ with warnings.catch_warnings(record=True) as w:
     assert w and "not-a-structure" in str(w[0].message)
 plt.close("all")
 
+# Cortical surface: a sphere written out in nilearn's layout stands in for
+# fsaverage, so the test needs no download.
+import os, tempfile
+import nibabel as nib
+from scipy.spatial import ConvexHull
+pts = np.random.default_rng(0).normal(size=(600, 3))
+pts = 50 * pts / np.linalg.norm(pts, axis=1, keepdims=True)
+tri = ConvexHull(pts).simplices.astype(np.int32)
+wd = tempfile.mkdtemp()
+for h in ("left", "right"):
+    for stem, arrays in ((f"infl_{h}", [pts.astype(np.float32), tri]),
+                         (f"sulc_{h}", [pts[:, 2].astype(np.float32)])):
+        nib.save(nib.GiftiImage(darrays=[nib.gifti.GiftiDataArray(a) for a in arrays]),
+                 os.path.join(wd, stem + ".gii"))
+vals = np.r_[pts[:, 1], -pts[:, 1]] / 50
+fig, cax = pyseg.plot_surface(vals, sig=vals > 0.5, surf=wd)
+lines = [x for x in cax.collections if isinstance(x, LineCollection)]
+assert lines and min(x.get_zorder() for x in lines) > max(
+    x.get_zorder() for x in cax.collections if x not in lines)
+plt.close(fig)
+fig, cax = pyseg.plot_surface({"left": vals[:600]}, surf=wd, hemisphere="left")
+assert not [x for x in cax.collections if isinstance(x, LineCollection)]
+plt.close(fig)
+# Parcellation borders: an annot written with "{hemi}" in its name, carrying
+# extra vertices as an annot made on a finer fsaverage would.
+lab = (pts[:, 0] > 0).astype(np.int32) + (pts[:, 1] > 0)
+ctab = np.array([[200, 0, 0, 0, 0], [0, 200, 0, 0, 0], [0, 0, 200, 0, 0]])
+for h in ("lh", "rh"):
+    nib.freesurfer.write_annot(os.path.join(wd, f"{h}.test.annot"),
+                               np.r_[lab, lab[:50]], ctab, [b"a", b"b", b"c"])
+fig, cax = pyseg.plot_surface(vals, sig=vals > 0.5, surf=wd,
+                              parcellation=os.path.join(wd, "{hemi}.test.annot"))
+lines = sorted((x for x in cax.collections if isinstance(x, LineCollection)),
+               key=lambda x: x.get_zorder())
+assert len([x for x in lines if x.get_zorder() == 2]) == 4      # every panel
+assert lines[0].get_zorder() < lines[-1].get_zorder()
+assert np.allclose(lines[0].get_colors()[0], (1, 1, 1, 1))   # borders white,
+assert np.allclose(lines[-1].get_colors()[0], (0, 0, 0, 1))  # sig black on top
+plt.close(fig)
+try:
+    pyseg.plot_surface(vals[:10], surf=wd)
+    raise AssertionError("wrong vertex count accepted")
+except ValueError:
+    pass
+
 # ggplot layer
 df = pyseg.as_brain_df("dk")
 assert set(df.columns) == {"region", "hemi", "side", "panel", "ring", "x", "y"}

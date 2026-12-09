@@ -21,11 +21,11 @@ from matplotlib.patches import FancyArrowPatch, PathPatch
 from matplotlib.path import Path
 from matplotlib.transforms import Affine2D
 
-__version__ = "0.3"
+__version__ = "0.4"
 __all__ = ["plot_brain", "plot_dk", "plot_aseg", "plot_tracts", "plot_connectome",
            "geom_brain", "as_brain_df", "brain_atlases", "brain_regions",
            "brain_labels", "brain_views", "outline_meshes",
-           "plot_subcortical", "subcortical_regions"]
+           "plot_subcortical", "subcortical_regions", "plot_surface"]
 
 _DATA = os.path.join(os.path.dirname(__file__), "data")
 _CMD = {"M": Path.MOVETO, "L": Path.LINETO, "Q": Path.CURVE3,
@@ -394,6 +394,40 @@ def subcortical_regions():
     return sorted(f"{s}_{h}" for s in _sctx()[1] for h in ("left", "right"))
 
 
+def _camera(azim):
+    """-> (towards the viewer, 2x3 projection onto the page), for a camera
+    circling the brain at this azimuth, level with it."""
+    a = np.radians(azim)
+    fwd, right = np.array([np.cos(a), np.sin(a), 0.0]), np.array([-np.sin(a), np.cos(a), 0.0])
+    return fwd, np.stack([right, np.cross(fwd, right)])
+
+
+def _tile(sel, tris, position, figsize, background, ax):
+    """-> (per-panel offset, fig, ax): 3-D panels tiled the way _grid tiles
+    the flat ones, hemispheres down and views across when stacked."""
+    box = [np.array([t.reshape(-1, 2).min(0), t.reshape(-1, 2).max(0)]) for t in tris]
+    cw = max(b[1, 0] - b[0, 0] for b in box)
+    ch = max(b[1, 1] - b[0, 1] for b in box)
+    pad = 0.04 * cw
+    if position not in ("dispersed", "stacked"):
+        raise ValueError(f"position must be 'dispersed' or 'stacked', not {position!r}")
+    rows = list(dict.fromkeys(h for h, _, _ in sel))
+    cols = list(dict.fromkeys(s for _, s, _ in sel))
+    cells = ([(rows.index(h), cols.index(s)) for h, s, _ in sel]
+             if position == "stacked" and len(rows) * len(cols) == len(sel)
+             else [(0, i) for i in range(len(sel))])
+    off = [np.array([c * (cw + pad) + (cw - (b[1, 0] - b[0, 0])) / 2 - b[0, 0],
+                     -r * (ch + pad) + (ch - (b[1, 1] - b[0, 1])) / 2 - b[0, 1]])
+           for (r, c), b in zip(cells, box)]
+    if ax is None:
+        nrow = 1 + max(r for r, _ in cells)
+        ncol = 1 + max(c for _, c in cells)
+        figsize = figsize or (4.5 * ncol, 4.5 * nrow * ch / cw)
+        fig, ax = plt.subplots(figsize=figsize, facecolor=background)
+        ax.set_facecolor(background)
+    return off, ax.figure, ax
+
+
 def _silhouette(f, front):
     """Edges with a front-facing face on one side and a back-facing one on the
     other. A subcortical structure is a closed mesh of its own -- not one face
@@ -444,9 +478,7 @@ def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
     panels = []
     for hemi, side, azim in sel:
         v, f, n, lab = mesh[hemi]
-        a = np.radians(azim)
-        fwd = np.array([np.cos(a), np.sin(a), 0.0])
-        P = np.stack([np.array([-np.sin(a), np.cos(a), 0.0]), np.cross(fwd, np.array([-np.sin(a), np.cos(a), 0.0]))])
+        fwd, P = _camera(azim)
         uv, dep = v @ P.T, v @ fwd
         front = (n @ fwd) > 0
         order = np.argsort(dep[f].mean(1)[front])            # painter's algorithm
@@ -516,29 +548,8 @@ def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
         panels.append((uv[f][front][order], face[order], seam[order],
                        np.concatenate(segs) if segs else np.zeros((0, 2, 2))))
 
-    box = [np.array([t.reshape(-1, 2).min(0), t.reshape(-1, 2).max(0)])
-           for t, *_ in panels]
-    cw = max(b[1, 0] - b[0, 0] for b in box)
-    ch = max(b[1, 1] - b[0, 1] for b in box)
-    pad = 0.04 * cw
-    if position not in ("dispersed", "stacked"):
-        raise ValueError(f"position must be 'dispersed' or 'stacked', not {position!r}")
-    rows = list(dict.fromkeys(h for h, _, _ in sel))
-    cols = list(dict.fromkeys(s for _, s, _ in sel))
-    cells = ([(rows.index(h), cols.index(s)) for h, s, _ in sel]
-             if position == "stacked" and len(rows) * len(cols) == len(sel)
-             else [(0, i) for i in range(len(panels))])
-    off = [np.array([c * (cw + pad) + (cw - (b[1, 0] - b[0, 0])) / 2 - b[0, 0],
-                     -r * (ch + pad) + (ch - (b[1, 1] - b[0, 1])) / 2 - b[0, 1]])
-           for (r, c), b in zip(cells, box)]
-
-    if ax is None:
-        nrow = 1 + max(r for r, _ in cells)
-        ncol = 1 + max(c for _, c in cells)
-        figsize = figsize or (4.5 * ncol, 4.5 * nrow * ch / cw)
-        fig, ax = plt.subplots(figsize=figsize, facecolor=background)
-        ax.set_facecolor(background)
-    fig = ax.figure
+    off, fig, ax = _tile(sel, [t for t, *_ in panels], position, figsize,
+                         background, ax)
     ax.set(aspect=1)
     ax.axis("off")
     ax.set_title(title)
@@ -551,6 +562,217 @@ def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
                                              capstyle="round", zorder=3))
     ax.autoscale_view()
     if colorbar and values:
+        cb = fig.colorbar(mpl.cm.ScalarMappable(norm, cmap), ax=ax,
+                          fraction=0.025, pad=0.02)
+        cb.set_label(ylabel)
+    return fig, ax
+
+
+@lru_cache(maxsize=None)
+def _cortex(surf, mesh):
+    """-> {hemi: (verts, faces, normals, sulc)} for an fsaverage-style folder:
+    {mesh}_{hemi}.gii(.gz) and sulc_{hemi}.gii(.gz), which is nilearn's layout.
+    A bare name ("fsaverage6") looks in nilearn's cache, fetching it with
+    nilearn if it is not there yet."""
+    import nibabel as nib
+    wd = surf if os.path.isdir(surf) else os.path.join(
+        os.environ.get("NILEARN_DATA", os.path.expanduser("~/nilearn_data")), surf)
+    if not os.path.isdir(wd):
+        from nilearn import datasets       # downloads into the folder above
+        datasets.fetch_surf_fsaverage(surf)
+
+    def read(stem):
+        for ext in (".gii.gz", ".gii"):
+            if os.path.isfile(p := os.path.join(wd, stem + ext)):
+                return [d.data for d in nib.load(p).darrays]
+        raise FileNotFoundError(f"no {stem}.gii(.gz) in {wd}")
+
+    out = {}
+    for h in ("left", "right"):
+        v, f = read(f"{mesh}_{h}")
+        v, f = v.astype(float), f.astype(int)
+        n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+        n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
+        out[h] = (v, f, n, read(f"sulc_{h}")[0].astype(float))
+    return out
+
+
+def _per_hemi(x, mesh, what):
+    """Vertex data -> {hemi: array}: a dict by hemisphere, or one array with
+    left then right, as nilearn and FreeSurfer concatenate them."""
+    if x is None or isinstance(x, dict):
+        return {h: np.asarray(a) for h, a in (x or {}).items()}
+    x, nl = np.asarray(x), len(mesh["left"][0])
+    if len(x) != nl + len(mesh["right"][0]):
+        raise ValueError(f"{what} has {len(x)} vertices; this surface has "
+                         f"{nl} + {len(mesh['right'][0])}")
+    return {"left": x[:nl], "right": x[nl:]}
+
+
+def _parcels(parcellation, surface):
+    """-> {hemi: label per vertex}. Takes labels in the form `data` takes, or an
+    .annot path with "{hemi}" where lh/rh goes ("lh.aparc.annot" -> "{hemi}.aparc.annot").
+    fsaverage meshes are nested icospheres -- fsaverage6's 40962 vertices are
+    fsaverage's first 40962 -- so an annot made on a finer one is cut down to
+    the mesh, no resampling."""
+    if isinstance(parcellation, str):
+        import nibabel as nib
+        parcellation = {h: nib.freesurfer.read_annot(parcellation.format(hemi=h[0] + "h"))[0]
+                        for h in ("left", "right")}
+    if isinstance(parcellation, dict):
+        out = {}
+        for h, lab in parcellation.items():
+            n = len(surface[h][0])
+            if len(lab) < n:
+                raise ValueError(f"parcellation has {len(lab)} {h} vertices, the "
+                                 f"surface {n}; it must be on this mesh or a finer one")
+            out[h] = np.asarray(lab)[:n]
+        return out
+    return _per_hemi(parcellation, surface, "parcellation")
+
+
+def _borders(f, lab, uv, smooth=4):
+    """Segments along the borders between labels: through the midpoints of the
+    edges a face's labels change across, meeting at its centre where a face
+    touches three parcels. Then relaxed toward their neighbours, `smooth`
+    times, so they do not stair-step along the triangles; junctions hold."""
+    N = len(uv)
+    a, b, c = lab[f].T
+    edge = [np.sort(f[:, [i, j]], 1) for i, j in ((0, 1), (1, 2), (2, 0))]
+    key = [e[:, 0] * N + e[:, 1] for e in edge]           # one point per mesh edge
+    diff = np.stack([a != b, b != c, c != a], 1)
+    two, three = diff.sum(1) == 2, diff.all(1)
+    pairs = [np.stack([key[i][k], key[j][k]], 1) for i, j in ((0, 1), (1, 2), (0, 2))
+             for k in [two & diff[:, i] & diff[:, j]]]
+    cen = N * N + np.flatnonzero(three)                     # and one per 3-way face
+    pairs += [np.stack([cen, key[i][three]], 1) for i in range(3)]
+    pairs = np.concatenate(pairs)
+    if not len(pairs):
+        return np.zeros((0, 2, 2))
+    ids, idx = np.unique(pairs, return_inverse=True)
+    idx = idx.reshape(-1, 2)
+    mid = ids < N * N
+    pos = np.empty((len(ids), 2))
+    pos[mid] = (uv[ids[mid] // N] + uv[ids[mid] % N]) / 2
+    pos[~mid] = uv[f[ids[~mid] - N * N]].mean(1)
+    A = sparse.coo_matrix((np.ones(2 * len(idx)), (np.r_[idx[:, 0], idx[:, 1]],
+                                                  np.r_[idx[:, 1], idx[:, 0]])),
+                          shape=(len(ids),) * 2).tocsr()
+    deg = np.asarray(A.sum(1)).ravel()
+    run = (deg == 2)[:, None]                               # not a junction or an end
+    for _ in range(smooth):
+        pos = np.where(run, 0.5 * pos + 0.5 * (A @ pos) / deg.clip(1)[:, None], pos)
+    return pos[idx]
+
+
+def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
+                 hemisphere=None, view=None, position="dispersed", threshold=None,
+                 smooth=2, cmap="Spectral", vmin=None, vmax=None, na_color="0.85",
+                 parcellation=None, edgecolor="w", lw=0.4,
+                 sig_color="k", sig_lw=1.5, dim=None, background="w",
+                 figsize=None, title="", ylabel="", colorbar=True, ax=None):
+    """Vertex-wise data on the cortical surface, laid out like the flat panels.
+
+    data : one value per vertex -- an array with left then right (nilearn's
+           order), or {"left": array, "right": array}. NaN is "no data".
+    sig  : boolean per vertex, in the same form. Its border is drawn on top
+           in `sig_color`, as `sig` regions are everywhere else in pyseg.
+    surf : fsaverage name ("fsaverage5", "fsaverage6", ...) from nilearn's cache,
+           or a folder laid out the same way. mesh : "infl", "pial", "white".
+    threshold : values with |value| under it show the bare surface.
+    smooth : rounds of smoothing on the `sig` and parcellation borders;
+             0 follows the mesh exactly.
+    dim : 0 to 1, how much of its colour a non-`sig` vertex keeps.
+    parcellation : an atlas to outline over the map, in `edgecolor` / `lw`,
+           under `sig`: "{hemi}.aparc.annot" (DK), "{hemi}.HCP-MMP1.annot"
+           (Glasser), any annot on fsaverage or this mesh, or a label per vertex.
+    Returns (fig, ax); matplotlib only, no 3-D toolkit.
+    """
+    surface = _cortex(surf, mesh)
+    data = _per_hemi(data, surface, "data")
+    sig = _per_hemi(sig, surface, "sig")
+    parcels = _parcels(parcellation, surface) if parcellation is not None else {}
+    sel = [p for p in _SCTX_PANELS if view in (None, p[1]) and hemisphere in (None, p[0])]
+    if not sel:
+        raise ValueError(f"no panel matches hemisphere={hemisphere!r} view={view!r}")
+
+    cmap = cmap if isinstance(cmap, mpl.colors.Colormap) else mpl.colormaps[cmap]
+    values = np.concatenate([np.ravel(a) for a in data.values()] or [[]]).astype(float)
+    values = values[np.isfinite(values)]
+    norm = mpl.colors.Normalize(min(values, default=0) if vmin is None else vmin,
+                                max(values, default=1) if vmax is None else vmax)
+    na, bg = mpl.colors.to_rgba(na_color), mpl.colors.to_rgba(background)
+
+    panels = []
+    for hemi, side, azim in sel:
+        v, f, n, sulc = surface[hemi]
+        fwd, P = _camera(azim)
+        uv, dep = v @ P.T, v @ fwd
+        front = (n @ fwd) > 0
+        ff = f[front]
+
+        # The bare surface is ggseg's grey, a shade darker down the sulci.
+        face = np.tile(na, (len(ff), 1))
+        face[sulc[ff].mean(1) > 0, :3] *= 0.8
+        if hemi in data:
+            val = data[hemi].astype(float)[ff].mean(1)
+            show = np.isfinite(val) & (np.abs(val) >= (threshold or 0))
+            face[show] = cmap(norm(val[show]))
+        if dim is not None and hemi in sig:
+            # Blended into the background rather than made transparent: a see-
+            # through surface would show whatever is behind it.
+            faded = sig[hemi].astype(bool)[ff].sum(1) < 2
+            face[faded] = dim * face[faded] + (1 - dim) * np.asarray(bg)
+        light = fwd + 0.45 * P[1] - 0.25 * P[0]
+        face[:, :3] *= (0.6 + 0.4 * np.clip(n[front] @ (light / np.linalg.norm(light)),
+                                            0, 1))[:, None]
+        order = np.argsort(dep[ff].mean(1))                  # painter's algorithm
+
+        # The border of `sig` is its 0.5 contour: each face it crosses holds one
+        # segment, between the two edges where the mask goes from in to out.
+        # ponytail: only back faces are culled, so a front face hidden behind a
+        # nearer fold could show its border through; the inflated mesh has none
+        # to speak of. A depth buffer, as in plot_subcortical, if pial needs it.
+        seg = np.zeros((0, 2, 2))
+        if hemi in sig and sig[hemi].any():
+            m = sig[hemi].astype(float)
+            if smooth:
+                e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+                A = sparse.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]],
+                                                            np.r_[e[:, 1], e[:, 0]])),
+                                      shape=(len(v),) * 2).tocsr()
+                A = sparse.diags(1 / np.asarray(A.sum(1)).ravel()) @ A
+                for _ in range(smooth):
+                    m = 0.5 * (m + A @ m)
+            mf, inside = m[ff], m[ff] >= 0.5
+            cut = inside.any(1) & ~inside.all(1)
+            pts = []
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                t = ((0.5 - mf[:, a]) / np.where(mf[:, b] == mf[:, a], 1, mf[:, b] - mf[:, a]))
+                p = uv[ff[:, a]] + t[:, None] * (uv[ff[:, b]] - uv[ff[:, a]])
+                pts.append(np.where((inside[:, a] != inside[:, b])[:, None], p, np.nan))
+            pts = np.stack(pts, 1)[cut]                      # 2 of the 3 are set
+            seg = np.array([q[np.isfinite(q[:, 0])] for q in pts]).reshape(-1, 2, 2)
+        edges = _borders(ff, parcels[hemi], uv, 2 * smooth) if hemi in parcels else np.zeros((0, 2, 2))
+        panels.append((uv[ff][order], face[order], seg, edges))
+
+    off, fig, ax = _tile(sel, [t for t, *_ in panels], position, figsize, background, ax)
+    ax.set(aspect=1)
+    ax.axis("off")
+    ax.set_title(title)
+    for (tri, face, seg, edges), d in zip(panels, off):
+        # Rasterised: tens of thousands of faces would make a PDF crawl. The
+        # outline stays vector, so it is the sharp thing on the page.
+        ax.add_collection(PolyCollection(tri + d, facecolors=face, edgecolors=face,
+                                         linewidths=0.2, zorder=1, rasterized=True))
+        if len(edges):
+            ax.add_collection(LineCollection(edges + d, colors=edgecolor, lw=lw,
+                                             capstyle="round", zorder=2))
+        if len(seg):
+            ax.add_collection(LineCollection(seg + d, colors=sig_color, lw=sig_lw,
+                                             capstyle="round", zorder=3))
+    ax.autoscale_view()
+    if colorbar and len(values):
         cb = fig.colorbar(mpl.cm.ScalarMappable(norm, cmap), ax=ax,
                           fraction=0.025, pad=0.02)
         cb.set_label(ylabel)
