@@ -126,6 +126,37 @@ pl.screenshot("fig.png")
 is `(15, 0.6)`, which is also pyseg's. Needs pyvista, which the renderer brought
 in already.
 
+### Cortical surface
+
+Vertex-wise maps, drawn the same way: matplotlib only, ggseg's panels, and
+`sig` traced as a border on top of everything.
+
+```python
+pyseg.plot_surface(d, sig=p_fdr < 0.05, surf="fsaverage6",   # left then right
+                   cmap="RdBu_r", vmin=-0.5, vmax=0.5, ylabel="Cohen's d")
+```
+
+`d` is one value per vertex, left hemisphere first (nilearn's order), or
+`{"left": ..., "right": ...}`. The mesh is read from nilearn's cache
+(`~/nilearn_data/fsaverage6`), or any folder laid out the same way. You need
+nibabel; nilearn only if the mesh still has to be downloaded. `threshold=`
+leaves the grey surface wherever |value| is under it.
+
+`parcellation=` outlines an atlas over the map, in white under the `sig` border:
+
+```python
+fs = "$FREESURFER_HOME/subjects/fsaverage/label"
+pyseg.plot_surface(d, sig=hits, parcellation=f"{fs}/{{hemi}}.aparc.annot")      # DK
+pyseg.plot_surface(d, sig=hits, parcellation="{hemi}.HCP-MMP1.annot")           # Glasser
+```
+
+`{hemi}` becomes `lh` / `rh`. An annot made on fsaverage plots on fsaverage6 or
+fsaverage5 as it is: the meshes are nested icospheres, so the coarser mesh's
+vertices are the finer one's first ones. A label array per vertex works too. The faces are rasterised,
+so a PDF stays small, but the outline stays vector.
+
+![](examples/surface_example.png)
+
 ### Connectome
 
 ```python
@@ -138,6 +169,7 @@ pyseg.plot_connectome(corr_df, atlas="dk", hemisphere="left", threshold=0.3)
 |---|---|
 | `plot_brain(data, atlas, sig, ...)` | the workhorse; returns `(fig, ax)` |
 | `plot_dk` / `plot_aseg` / `plot_tracts` | cortex / subcortical / JHU tracts |
+| `plot_surface(data, sig, surf, ...)` | vertex-wise maps on fsaverage |
 | `plot_connectome(edges, atlas, ...)` | arcs between region centroids |
 | `geom_brain(data, atlas, sig, ...)` | the same, as a plotnine object |
 | `as_brain_df(atlas)` | tidy polygons, ggseg's `as.data.frame()` |

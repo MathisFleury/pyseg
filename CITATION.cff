@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use pyseg, please cite it as below."
+title: "pyseg: ggseg-style brain plots for Python"
+type: software
+authors:
+  - family-names: Fleury
+    given-names: Mathis
+    affiliation: Institut Pasteur
+    # orcid: "https://orcid.org/XXXX-XXXX-XXXX-XXXX"
+version: "0.4"
+license: MIT
+repository-code: "https://github.com/MathisFleury/pyseg"
+keywords: [neuroimaging, brain, atlas, ggseg, plotting, freesurfer]
