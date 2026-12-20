@@ -164,7 +164,9 @@ pyseg.plot_surface(d, sig=["posteriorcingulate_left", "isthmuscingulate_left"],
 ```
 
 A boolean mask is outlined as a whole, so touching regions share one outline and the border between them is
-not drawn.
+not drawn ([`examples/surface_sig_regions.py`](examples/surface_sig_regions.py), on FreeSurfer's fsaverage):
+
+![](examples/surface_sig_regions.png)
 
 ![](examples/surface_example.png)
 
