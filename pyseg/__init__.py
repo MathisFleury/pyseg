@@ -617,8 +617,9 @@ def _parcels(parcellation, surface):
     the mesh, no resampling."""
     if isinstance(parcellation, str):
         import nibabel as nib
-        parcellation = {h: nib.freesurfer.read_annot(parcellation.format(hemi=h[0] + "h"))[0]
-                        for h in ("left", "right")}
+        parcellation = {h: np.array([n.decode() for n in a[2]] + [""])[a[0]]   # -1 -> ""
+                        for h in ("left", "right")
+                        for a in [nib.freesurfer.read_annot(parcellation.format(hemi=h[0] + "h"))]}
     if isinstance(parcellation, dict):
         out = {}
         for h, lab in parcellation.items():
@@ -629,6 +630,32 @@ def _parcels(parcellation, surface):
             out[h] = np.asarray(lab)[:n]
         return out
     return _per_hemi(parcellation, surface, "parcellation")
+
+
+def _is_names(sig):
+    """sig given as region names (list, or {region: bool}) rather than a mask."""
+    if isinstance(sig, dict):
+        return not set(sig) <= {"left", "right"}
+    return isinstance(sig, (list, tuple, set)) and any(isinstance(k, str) for k in sig)
+
+
+def _sig_regions(sig, parcels):
+    """Region names -> {hemi: [vertex mask per region]}, names matched as in
+    plot_brain ('lh_bankssts', 'bankssts_left', ...); no hemi means both."""
+    if isinstance(sig, dict):
+        sig = [k for k, v in sig.items() if v]
+    want = [_canon(k).rsplit("|", 1) for k in sig]
+    out, hit = {}, set()
+    for h, lab in parcels.items():
+        for name in np.unique(lab):
+            stem = _canon(name).rsplit("|", 1)[0]
+            for i, (s, kh) in enumerate(want):
+                if name != "" and s == stem and kh in ("", h):
+                    out.setdefault(h, []).append(lab == name)
+                    hit.add(i)
+    if missed := [k for i, k in enumerate(sig) if i not in hit]:
+        warnings.warn(f"not in parcellation, ignored: {missed}")
+    return out
 
 
 def _borders(f, lab, uv, smooth=4):
@@ -677,6 +704,9 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
            order), or {"left": array, "right": array}. NaN is "no data".
     sig  : boolean per vertex, in the same form. Its border is drawn on top
            in `sig_color`, as `sig` regions are everywhere else in pyseg.
+           With `parcellation=`, region names too (list, or {region: bool}),
+           as in plot_brain: each region gets its own outline, so touching
+           regions keep the border between them. A mask is outlined as one.
     surf : fsaverage name ("fsaverage5", "fsaverage6", ...) from nilearn's cache,
            or a folder laid out the same way. mesh : "infl", "pial", "white".
     threshold : values with |value| under it show the bare surface.
@@ -690,8 +720,13 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
     """
     surface = _cortex(surf, mesh)
     data = _per_hemi(data, surface, "data")
-    sig = _per_hemi(sig, surface, "sig")
     parcels = _parcels(parcellation, surface) if parcellation is not None else {}
+    if _is_names(sig):
+        if not parcels:
+            raise ValueError("sig as region names needs parcellation=")
+        sig = _sig_regions(sig, parcels)
+    else:
+        sig = {h: [m.astype(bool)] for h, m in _per_hemi(sig, surface, "sig").items()}
     sel = [p for p in _SCTX_PANELS if view in (None, p[1]) and hemisphere in (None, p[0])]
     if not sel:
         raise ValueError(f"no panel matches hemisphere={hemisphere!r} view={view!r}")
@@ -721,7 +756,7 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
         if dim is not None and hemi in sig:
             # Blended into the background rather than made transparent: a see-
             # through surface would show whatever is behind it.
-            faded = sig[hemi].astype(bool)[ff].sum(1) < 2
+            faded = np.any(sig[hemi], 0)[ff].sum(1) < 2
             face[faded] = dim * face[faded] + (1 - dim) * np.asarray(bg)
         light = fwd + 0.45 * P[1] - 0.25 * P[0]
         face[:, :3] *= (0.6 + 0.4 * np.clip(n[front] @ (light / np.linalg.norm(light)),
@@ -730,20 +765,23 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
 
         # The border of `sig` is its 0.5 contour: each face it crosses holds one
         # segment, between the two edges where the mask goes from in to out.
+        # One contour per region, so touching regions are not merged.
         # ponytail: only back faces are culled, so a front face hidden behind a
         # nearer fold could show its border through; the inflated mesh has none
         # to speak of. A depth buffer, as in plot_subcortical, if pial needs it.
-        seg = np.zeros((0, 2, 2))
-        if hemi in sig and sig[hemi].any():
-            m = sig[hemi].astype(float)
-            if smooth:
-                e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
-                A = sparse.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]],
-                                                            np.r_[e[:, 1], e[:, 0]])),
-                                      shape=(len(v),) * 2).tocsr()
-                A = sparse.diags(1 / np.asarray(A.sum(1)).ravel()) @ A
-                for _ in range(smooth):
-                    m = 0.5 * (m + A @ m)
+        seg = [np.zeros((0, 2, 2))]
+        if smooth and sig.get(hemi):
+            e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+            A = sparse.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]],
+                                                        np.r_[e[:, 1], e[:, 0]])),
+                                  shape=(len(v),) * 2).tocsr()
+            A = sparse.diags(1 / np.asarray(A.sum(1)).ravel()) @ A
+        for m in sig.get(hemi, []):
+            if not m.any():
+                continue
+            m = m.astype(float)
+            for _ in range(smooth):
+                m = 0.5 * (m + A @ m)
             mf, inside = m[ff], m[ff] >= 0.5
             cut = inside.any(1) & ~inside.all(1)
             pts = []
@@ -752,7 +790,8 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
                 p = uv[ff[:, a]] + t[:, None] * (uv[ff[:, b]] - uv[ff[:, a]])
                 pts.append(np.where((inside[:, a] != inside[:, b])[:, None], p, np.nan))
             pts = np.stack(pts, 1)[cut]                      # 2 of the 3 are set
-            seg = np.array([q[np.isfinite(q[:, 0])] for q in pts]).reshape(-1, 2, 2)
+            seg.append(np.array([q[np.isfinite(q[:, 0])] for q in pts]).reshape(-1, 2, 2))
+        seg = np.concatenate(seg)
         edges = _borders(ff, parcels[hemi], uv, 2 * smooth) if hemi in parcels else np.zeros((0, 2, 2))
         panels.append((uv[ff][order], face[order], seg, edges))
 

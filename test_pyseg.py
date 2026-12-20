@@ -273,6 +273,23 @@ assert lines[0].get_zorder() < lines[-1].get_zorder()
 assert np.allclose(lines[0].get_colors()[0], (1, 1, 1, 1))   # borders white,
 assert np.allclose(lines[-1].get_colors()[0], (0, 0, 0, 1))  # sig black on top
 plt.close(fig)
+# sig as region names: one outline per region, so touching b and c keep the
+# border between them that their merged mask loses.
+def sig_segs(sig):
+    fig, cax = pyseg.plot_surface(vals, sig=sig, surf=wd, hemisphere="left",
+                                  parcellation=os.path.join(wd, "{hemi}.test.annot"))
+    n = sum(len(x.get_segments()) for x in cax.collections
+            if isinstance(x, LineCollection) and x.get_zorder() == 3)
+    plt.close(fig)
+    return n
+both = sig_segs(["b_left", "c_left"])
+assert both == sig_segs(["lh_b"]) + sig_segs({"c": True}) > sig_segs(np.r_[lab > 0, lab > 0])
+assert sig_segs(["b"]) == sig_segs(np.r_[lab == 1, lab == 1])   # name == its mask
+try:
+    pyseg.plot_surface(vals, sig=["b"], surf=wd)
+    raise AssertionError("names without a parcellation accepted")
+except ValueError:
+    pass
 try:
     pyseg.plot_surface(vals[:10], surf=wd)
     raise AssertionError("wrong vertex count accepted")

@@ -4,6 +4,10 @@
 
 ### `plot_surface`: one significance outline per region
 
+**Status: done** (on `roadmap-0.5-sig-per-region`). `sig` as region names with `parcellation=` gives one
+contour per region; masks unchanged; tests and README added. Not done: `sig_per_region=True` for a mask plus
+a parcellation; passing names covers it.
+
 **Problem.** In `plot_surface`, `sig` is a boolean mask per vertex, and its border is drawn as the 0.5 contour of that
 mask (`pyseg/__init__.py`, `plot_surface`, "The border of `sig` is its 0.5 contour"). When two significant regions
 touch, for example posterior cingulate and isthmus cingulate, they form one connected area. They then get **one

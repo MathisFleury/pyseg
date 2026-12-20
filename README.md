@@ -153,7 +153,18 @@ pyseg.plot_surface(d, sig=hits, parcellation="{hemi}.HCP-MMP1.annot")           
 `{hemi}` becomes `lh` / `rh`. An annot made on fsaverage plots on fsaverage6 or
 fsaverage5 as it is: the meshes are nested icospheres, so the coarser mesh's
 vertices are the finer one's first ones. A label array per vertex works too. The faces are rasterised,
-so a PDF stays small, but the outline stays vector.
+so a PDF stays small, but the outline stays vector. For a parcellated map, take the labels from the annot
+itself: copying fsaverage5 labels onto fsaverage6 by nearest vertex leaves jagged borders and stray specks.
+
+With `parcellation=`, `sig` can be region names, as in `plot_brain`. Each region gets its own outline:
+
+```python
+pyseg.plot_surface(d, sig=["posteriorcingulate_left", "isthmuscingulate_left"],
+                   parcellation=f"{fs}/{{hemi}}.aparc.annot")
+```
+
+A boolean mask is outlined as a whole, so touching regions share one outline and the border between them is
+not drawn.
 
 ![](examples/surface_example.png)
 
