@@ -904,17 +904,20 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
             face[:, :3] *= (0.6 + 0.4 * np.clip(n[front] @ light, 0, 1))[:, None]
         else:
             # Smooth shading: each face lit with the mean of its corners'
-            # normals (each the mean of the faces around it), Blinn-Phong with a
-            # soft highlight -- pyvista's smooth_shading, specular=0.25.
+            # normals (each the mean of the faces around it). Wrapped diffuse
+            # (half-Lambert) from a light near the camera, so sulci soften
+            # rather than go black, and a faint Blinn-Phong highlight.
             vn = np.zeros_like(v)
             np.add.at(vn, f.ravel(), np.repeat(n, 3, 0))
             fn = vn[ff].sum(1)
             fn /= np.linalg.norm(fn, axis=1, keepdims=True) + 1e-12
-            half = (light + fwd) / np.linalg.norm(light + fwd)
-            diffuse = np.clip(fn @ light, 0, 1)
-            spec = np.clip(fn @ half, 0, 1) ** 30
-            face[:, :3] = np.clip(face[:, :3] * (0.35 + 0.65 * diffuse)[:, None]
-                                  + 0.25 * spec[:, None], 0, 1)
+            soft = fwd + 0.5 * light
+            soft /= np.linalg.norm(soft)
+            half = (soft + fwd) / np.linalg.norm(soft + fwd)
+            diffuse = ((fn @ soft + 1) / 2) ** 2
+            spec = np.clip(fn @ half, 0, 1) ** 40
+            face[:, :3] = np.clip(face[:, :3] * (0.55 + 0.45 * diffuse)[:, None]
+                                  + 0.08 * spec[:, None], 0, 1)
         order = np.argsort(dep[ff].mean(1))                  # painter's algorithm
         uvd = np.c_[uv, dep]                                 # lines carry depth
 
