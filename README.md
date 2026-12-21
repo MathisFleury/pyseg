@@ -54,7 +54,7 @@ python test_pyseg.py       # check
 import pyseg
 
 fig, ax = pyseg.plot_brain(
-    {"superiorfrontal_left": 2.1, "insula_right": -1.4},   # dict or pd.Series
+    {"superiorfrontal_left": 2.1, "insula_right": -1.4},   # dict, Series, DataFrame, array
     atlas="dk",
     sig=["superiorfrontal_left"],     # or {region: bool}; drawn black, on top
     cmap="RdBu_r", vmin=-3, vmax=3, ylabel="t-value",
@@ -64,6 +64,14 @@ fig.savefig("fig.pdf")     # returns (fig, ax); never calls plt.show()
 
 Colours follow ggseg: white borders between regions (`edgecolor`), grey where
 there is no data (`na_color`), black on top for `sig` (`sig_color`, `sig_lw`).
+
+`data` can be a dict or `pd.Series` by region name, a `DataFrame` with names in its first column and values in
+its second, or an array with one value per region in `brain_regions(atlas)` order (`subcortical_regions()` for
+`plot_subcortical`). With a single value, or a constant map, the colours stretch to 0, so a positive value
+gets the top of the colormap, as on its colorbar.
+
+`colorbar="hidden"` keeps the colorbar's room but leaves it empty, so brains that share one colorbar line up
+with the one that shows it.
 
 `dim=` fades everything that is not significant, so the result carries the
 figure instead of the outline having to do it alone:

@@ -46,6 +46,42 @@ for a in ("dk", "aseg", "jhu", "glasser", "schaefer7_400"):
     names = pyseg.brain_regions(a)                # no two regions collapse onto each other
     assert len({c(n) for n in names}) == len(names), a
 
+import numpy as np
+import pandas as pd
+import matplotlib as mpl
+
+def fills_of(ax):   # facecolors of the data-coloured fills
+    return {p.get_facecolor() for p in ax.patches if p.get_zorder() == 1
+            and p.get_facecolor()[:3] != mpl.colors.to_rgba("0.85")[:3]}
+
+# One value (vmin == vmax) gets its end of the colormap, as on the colorbar,
+# not the low end: a positive one the top, a negative one the bottom.
+_, ax1 = pyseg.plot_brain({"superiorfrontal_left": 2.0}, cmap="Reds")
+assert fills_of(ax1) == {mpl.colormaps["Reds"](1.0)}, fills_of(ax1)
+_, ax1 = pyseg.plot_brain({"superiorfrontal_left": -2.0}, cmap="Reds")
+assert fills_of(ax1) == {mpl.colormaps["Reds"](0.0)}
+
+# data as an array in brain_regions() order, a (names, values) DataFrame or a
+# Series lands where the same dict does.
+full = dict(zip(r, np.arange(len(r), dtype=float)))
+ref = fills_of(pyseg.plot_brain(full)[1])
+assert fills_of(pyseg.plot_brain(np.arange(len(r), dtype=float))[1]) == ref
+assert fills_of(pyseg.plot_brain(pd.DataFrame({"region": r, "t": list(full.values())}))[1]) == ref
+assert fills_of(pyseg.plot_brain(pd.Series(full))[1]) == ref
+try:
+    pyseg.plot_brain(np.arange(5.0))
+    raise AssertionError("wrong-length array accepted")
+except ValueError:
+    pass
+
+# colorbar="hidden" keeps the colorbar's room, so the brain sits where it
+# does with one.
+f1, a1 = pyseg.plot_brain(data, colorbar=True)
+f2, a2 = pyseg.plot_brain(data, colorbar="hidden")
+assert np.allclose(a1.get_position().bounds, a2.get_position().bounds)
+assert len(f2.axes) == 2 and not f2.axes[1].get_visible()
+matplotlib.pyplot.close("all")
+
 import warnings
 with warnings.catch_warnings():
     warnings.simplefilter("error")   # would warn if the aliases failed

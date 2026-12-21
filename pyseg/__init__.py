@@ -239,6 +239,45 @@ def brain_views(atlas="dk"):
     return [(p.name, p.hemi, p.side) for p in _atlas(atlas)[0]]
 
 
+def _norm(values, vmin, vmax):
+    """Colour limits from the data unless given. Equal limits (one value, or a
+    constant map) are stretched to 0, as yabplot does: the value then gets its
+    end of the colormap and matches the colorbar, instead of the low end."""
+    lo = min(values, default=0) if vmin is None else vmin
+    hi = max(values, default=1) if vmax is None else vmax
+    if lo == hi:
+        lo, hi = (0, hi) if hi > 0 else (lo, 0) if lo < 0 else (-0.1, 0.1)
+    return mpl.colors.Normalize(lo, hi)
+
+
+def _colorbar(fig, ax, norm, cmap, colorbar, has_data, ylabel):
+    """colorbar : True, False, or "hidden" -- its room is kept but left empty,
+    so brains that share one colorbar line up with one that has it."""
+    if colorbar == "hidden" or (colorbar and has_data):
+        cb = fig.colorbar(mpl.cm.ScalarMappable(norm, cmap), ax=ax,
+                          fraction=0.025, pad=0.02)
+        cb.set_label(ylabel)
+        cb.ax.set_visible(colorbar != "hidden")
+
+
+def _as_dict(data, names):
+    """data -> {region: value}. A dict or Series; a DataFrame with the region
+    names in its first column and the values in its second (or one column,
+    indexed by region); or an array with one value per region, in `names` order."""
+    if data is None:
+        return {}
+    if getattr(data, "ndim", 1) == 2 and hasattr(data, "iloc"):        # DataFrame
+        data = (dict(zip(data.iloc[:, 0], data.iloc[:, 1])) if data.shape[1] > 1
+                else data.iloc[:, 0])
+    if hasattr(data, "items"):
+        return dict(data.items())
+    data = list(np.ravel(data))
+    if len(data) != len(names):
+        raise ValueError(f"data has {len(data)} values but there are {len(names)} "
+                         "regions; pass a dict for some of them")
+    return dict(zip(names, data))
+
+
 def _match(names, data, sig, alias=(), what="atlas"):
     """Map user region names onto ours, warning about what didn't land."""
     lut = {_canon(a): k for a, k in dict(alias).items() if k in names}
@@ -307,7 +346,8 @@ def plot_brain(data=None, atlas="dk", sig=(), hemisphere=None, view=None,
                ax=None):
     """Plot values on a brain atlas.
 
-    data : dict / pandas Series mapping region name -> value (`brain_regions()`).
+    data : region name -> value (`brain_regions()`): a dict or Series, a
+           DataFrame (names, values), or an array in `brain_regions()` order.
     sig  : region names to outline in `sig_color`, drawn above every fill and
            every other outline -- no more fixing the stacking in Illustrator.
            Accepts a list/set of names, or a dict of name -> bool.
@@ -320,11 +360,13 @@ def plot_brain(data=None, atlas="dk", sig=(), hemisphere=None, view=None,
     dim : opacity for everything not in `sig`, 0 to 1. Fades the rest of the
           brain back so the result carries the figure, instead of relying on the
           outline alone. None leaves every region at full strength.
+    colorbar : True, False, or "hidden" to keep its room empty, so brains
+               that share one colorbar line up.
     Returns (fig, ax); nothing is shown or saved for you.
     """
     if isinstance(sig, dict):
         sig = [k for k, v in sig.items() if v]
-    data, sig = _resolve(atlas, dict(data.items()) if data is not None else {}, sig)
+    data, sig = _resolve(atlas, _as_dict(data, brain_regions(atlas)), sig)
 
     fills, walls = _lay_out(atlas, hemisphere, view, position, smooth)
 
@@ -341,8 +383,7 @@ def plot_brain(data=None, atlas="dk", sig=(), hemisphere=None, view=None,
 
     values = [v for k, v in data.items() if k in dict(fills)]
     cmap = cmap if isinstance(cmap, mpl.colors.Colormap) else mpl.colormaps[cmap]
-    norm = mpl.colors.Normalize(min(values, default=0) if vmin is None else vmin,
-                                max(values, default=1) if vmax is None else vmax)
+    norm = _norm(values, vmin, vmax)
 
     wall_c = mpl.colors.to_rgba(na_color)
     if dim is not None:                 # the wall fades with everything else,
@@ -362,10 +403,7 @@ def plot_brain(data=None, atlas="dk", sig=(), hemisphere=None, view=None,
             ax.add_patch(PathPatch(p, facecolor="none", edgecolor=sig_color,
                                    lw=sig_lw, zorder=3))
 
-    if colorbar and values:
-        cb = fig.colorbar(mpl.cm.ScalarMappable(norm, cmap), ax=ax,
-                          fraction=0.025, pad=0.02)
-        cb.set_label(ylabel)
+    _colorbar(fig, ax, norm, cmap, colorbar, bool(values), ylabel)
     return fig, ax
 
 
@@ -461,7 +499,7 @@ def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
     if isinstance(sig, dict):
         sig = [k for k, v in sig.items() if v]
     data, sig = _match(set(subcortical_regions()),
-                       dict(data.items()) if data is not None else {}, sig,
+                       _as_dict(data, subcortical_regions()), sig,
                        what="the subcortical surfaces")
 
     mesh, structs = _sctx()
@@ -472,8 +510,7 @@ def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
 
     cmap = cmap if isinstance(cmap, mpl.colors.Colormap) else mpl.colormaps[cmap]
     values = [v for k, v in data.items()]
-    norm = mpl.colors.Normalize(min(values, default=0) if vmin is None else vmin,
-                                max(values, default=1) if vmax is None else vmax)
+    norm = _norm(values, vmin, vmax)
 
     panels = []
     for hemi, side, azim in sel:
@@ -561,10 +598,7 @@ def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
             ax.add_collection(LineCollection(seg + d, colors=sig_color, lw=sig_lw,
                                              capstyle="round", zorder=3))
     ax.autoscale_view()
-    if colorbar and values:
-        cb = fig.colorbar(mpl.cm.ScalarMappable(norm, cmap), ax=ax,
-                          fraction=0.025, pad=0.02)
-        cb.set_label(ylabel)
+    _colorbar(fig, ax, norm, cmap, colorbar, bool(values), ylabel)
     return fig, ax
 
 
@@ -734,8 +768,7 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
     cmap = cmap if isinstance(cmap, mpl.colors.Colormap) else mpl.colormaps[cmap]
     values = np.concatenate([np.ravel(a) for a in data.values()] or [[]]).astype(float)
     values = values[np.isfinite(values)]
-    norm = mpl.colors.Normalize(min(values, default=0) if vmin is None else vmin,
-                                max(values, default=1) if vmax is None else vmax)
+    norm = _norm(values, vmin, vmax)
     na, bg = mpl.colors.to_rgba(na_color), mpl.colors.to_rgba(background)
 
     panels = []
@@ -811,10 +844,7 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
             ax.add_collection(LineCollection(seg + d, colors=sig_color, lw=sig_lw,
                                              capstyle="round", zorder=3))
     ax.autoscale_view()
-    if colorbar and len(values):
-        cb = fig.colorbar(mpl.cm.ScalarMappable(norm, cmap), ax=ax,
-                          fraction=0.025, pad=0.02)
-        cb.set_label(ylabel)
+    _colorbar(fig, ax, norm, cmap, colorbar, len(values) > 0, ylabel)
     return fig, ax
 
 
@@ -888,10 +918,7 @@ def plot_connectome(edges, atlas="dk", nodes=None, threshold=0.0, hemisphere=Non
         pts = np.array([xy[n] for n in nodes if n in xy])
         if len(pts):
             ax.scatter(*pts.T, s=node_size, color=node_color, zorder=5)
-    if colorbar and len(val):
-        cb = fig.colorbar(mpl.cm.ScalarMappable(norm, cmap), ax=ax,
-                          fraction=0.025, pad=0.02)
-        cb.set_label(ylabel)
+    _colorbar(fig, ax, norm, cmap, colorbar, len(val) > 0, ylabel)
     return fig, ax
 
 
@@ -962,7 +989,7 @@ def geom_brain(data=None, atlas="dk", sig=(), hemisphere=None, view=None,
 
     if isinstance(sig, dict):
         sig = [k for k, v in sig.items() if v]
-    data, sig = _resolve(atlas, dict(data.items()) if data is not None else {}, sig)
+    data, sig = _resolve(atlas, _as_dict(data, brain_regions(atlas)), sig)
 
     keep = [p.name for p in _select(_atlas(atlas)[0], hemisphere, view)]
     df = as_brain_df(atlas)
