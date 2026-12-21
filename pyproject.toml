@@ -16,11 +16,11 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Visualization",
     "Programming Language :: Python :: 3",
 ]
-dependencies = ["matplotlib>=3.5", "numpy"]
+dependencies = ["matplotlib>=3.5", "numpy", "scipy"]
 
 [project.optional-dependencies]
 ggplot = ["plotnine", "pandas"]
-surface = ["nibabel"]
+surface = ["nibabel", "nilearn"]
 
 [project.urls]
 Source = "https://github.com/MathisFleury/pyseg"

@@ -51,8 +51,11 @@ PDF, outlines as vector lines.
 ## Install
 
 ```sh
-pip install -e .              # add [ggplot] for the plotnine layer
+pip install "pyseg[ggplot,surface] @ git+https://github.com/MathisFleury/pyseg"
 ```
+
+`[ggplot]` adds the plotnine layer, `[surface]` the vertex-wise maps (nibabel, nilearn);
+`pip install git+https://github.com/MathisFleury/pyseg` alone is the core.
 
 ## Quick start
 
