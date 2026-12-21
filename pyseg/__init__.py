@@ -21,7 +21,7 @@ from matplotlib.patches import FancyArrowPatch, PathPatch
 from matplotlib.path import Path
 from matplotlib.transforms import Affine2D
 
-__version__ = "0.5"
+__version__ = "0.5.1"
 __all__ = ["plot_brain", "plot_dk", "plot_aseg", "plot_tracts", "plot_connectome",
            "geom_brain", "as_brain_df", "brain_atlases", "brain_regions",
            "brain_labels", "brain_views", "outline_meshes",

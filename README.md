@@ -53,16 +53,13 @@ PDF, outlines as vector lines.
 ## Install
 
 ```sh
-pip install "pyseg-brain[ggplot,surface]"
+pip install pyseg-brain        # imports as pyseg
 ```
-
-`[ggplot]` adds the plotnine layer, `[surface]` the vertex-wise maps (nibabel, nilearn);
-`pip install pyseg-brain` alone is the core. It imports as `pyseg`.
 
 ## Quick start
 
-Every plot, then the ggplot grammar. Runs as is: the surface needs fsaverage6 in nilearn's
-cache, the grammar needs `plotnine`.
+Every plot, then the ggplot grammar. Runs as is (the first surface plot downloads
+fsaverage6).
 
 ```python
 import os
@@ -113,7 +110,7 @@ fig, ax = pyseg.plot_connectome((w + w.T) / 2, hemisphere="left", threshold=0.3)
 
 fig.savefig("fig.pdf")       # every plot returns (fig, ax); none calls plt.show()
 
-# the ggplot grammar (pip install -e ".[ggplot]")
+# the ggplot grammar
 from plotnine import (aes, coord_equal, facet_grid, geom_polygon, ggplot, labs,
                       scale_fill_gradient2, theme, theme_void)
 

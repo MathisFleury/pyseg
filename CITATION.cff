@@ -7,7 +7,7 @@ authors:
     given-names: Mathis
     affiliation: Institut Pasteur
     # orcid: "https://orcid.org/XXXX-XXXX-XXXX-XXXX"
-version: "0.5"
+version: "0.5.1"
 doi: "10.5281/zenodo.25008530"
 date-released: "2026-12-21"
 license: MIT

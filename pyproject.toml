@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyseg-brain"
-version = "0.5"
+version = "0.5.1"
 description = "ggseg-style brain plots for Python, with significance outlines that stay on top"
 readme = "README.md"
 license = "MIT"
@@ -16,11 +16,11 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Visualization",
     "Programming Language :: Python :: 3",
 ]
-dependencies = ["matplotlib>=3.5", "numpy", "scipy"]
+dependencies = ["matplotlib>=3.5", "numpy", "scipy", "pandas", "plotnine", "nibabel", "nilearn"]
 
 [project.optional-dependencies]
-ggplot = ["plotnine", "pandas"]
-surface = ["nibabel", "nilearn"]
+ggplot = []      # kept so old install commands still work
+surface = []
 
 [project.urls]
 Source = "https://github.com/MathisFleury/pyseg"
