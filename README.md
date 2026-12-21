@@ -202,6 +202,8 @@ leaves the grey surface wherever |value| is under it.
 The sulci show through the data: `sulc=` (0 to 1, default 0.5) is how much they darken it; 0 gives flat
 colours, 1 the same shading as the bare grey surface.
 
+![](examples/surface_sulc.png)
+
 `parcellation=` outlines an atlas over the map, in white under the `sig` border:
 
 ```python
