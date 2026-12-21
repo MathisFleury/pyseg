@@ -66,7 +66,7 @@ import numpy as np
 import pandas as pd
 import pyseg
 
-# ---- what is bundled ------------------------------------------------------
+# what is bundled
 print(pyseg.brain_atlases())                 # atlas -> number of regions
 regions = pyseg.brain_regions("dk")          # the names your data is keyed by
 print(regions[:3])                           # ['bankssts_left', 'bankssts_right', ...]
@@ -75,7 +75,7 @@ rng = np.random.default_rng(0)
 t = pd.Series(rng.normal(0, 1.3, len(regions)), index=regions)   # a made-up t-map
 hits = list(t[t.abs() > 2.3].index)                              # its "significant" regions
 
-# ---- cortical atlases, ggseg's layout, outlines on top --------------------
+# cortical atlases, ggseg's layout, outlines on top
 fig, ax = pyseg.plot_brain(t, sig=hits, cmap="RdBu_r", vmin=-3, vmax=3)
 fig, ax = pyseg.plot_brain(t, sig=hits, dim=0.3, cmap="RdBu_r")         # fade the rest
 fig, ax = pyseg.plot_brain(t, position="stacked", hemisphere="left")    # ggseg's facets
@@ -83,16 +83,16 @@ s400 = pyseg.brain_regions("schaefer7_400")
 fig, ax = pyseg.plot_brain(rng.random(len(s400)), atlas="schaefer7_400",  # an array works too,
                            cmap="viridis")                                 # in brain_regions order
 
-# ---- subcortical: aseg slices, or 3-D inside a see-through cortex ---------
+# subcortical: aseg slices, or 3-D inside a see-through cortex
 sub = {"hippocampus_left": 2.6, "amygdala_left": 1.4, "thalamus_left": -0.8}
 fig, ax = pyseg.plot_aseg(sub, sig=["hippocampus_left"], cmap="RdBu_r")
 fig, ax = pyseg.plot_subcortical(sub, sig=["hippocampus_left"], cortex=True, cmap="RdBu_r")
 
-# ---- white-matter tracts (JHU) --------------------------------------------
+# white-matter tracts (JHU)
 fig, ax = pyseg.plot_tracts({"Corticospinal tract L": 3.0, "Forceps major": 1.2},
                             sig=["Corticospinal tract L"], cmap="Reds")
 
-# ---- vertex-wise maps on fsaverage6 (nilearn's cache, or any FreeSurfer subject)
+# vertex-wise maps on fsaverage6 (nilearn's cache, or any FreeSurfer subject)
 mesh = os.path.expanduser("~/nilearn_data/fsaverage6")
 thick = np.concatenate([nib.load(f"{mesh}/thick_{h}.gii.gz").darrays[0].data
                         for h in ("left", "right")])           # left then right
@@ -101,18 +101,18 @@ fig, ax = pyseg.plot_surface(thick, cmap="viridis", sulc=1)                 # fl
 fig, ax = pyseg.plot_surface(thick, mesh="pial", style="3d", hemisphere="left",
                              cmap="viridis", sig=thick > 3.4)               # vertex mask outlined
 
-# ---- connectome: a square DataFrame indexed by region ---------------------
+# connectome: a square DataFrame indexed by region
 left = [r for r in regions if r.endswith("_left")][:12]
 w = pd.DataFrame(rng.normal(0, 0.3, (12, 12)), index=left, columns=left)
 fig, ax = pyseg.plot_connectome((w + w.T) / 2, hemisphere="left", threshold=0.3)
 
 fig.savefig("fig.pdf")       # every plot returns (fig, ax); none calls plt.show()
 
-# ---- the ggplot grammar (pip install -e ".[ggplot]") ----------------------
+# the ggplot grammar (pip install -e ".[ggplot]")
 from plotnine import (aes, coord_equal, facet_grid, geom_polygon, ggplot, labs,
                       scale_fill_gradient2, theme, theme_void)
 
-# geom_brain: the same plot as a plotnine object -- add scales, labels, themes
+# geom_brain is the same plot as a plotnine object: add scales, labels, themes
 p = (pyseg.geom_brain(t, sig=hits)
      + scale_fill_gradient2(low="#2166ac", high="#b2182b", limits=(-3, 3))
      + labs(fill="t", title="Group difference")
