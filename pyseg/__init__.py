@@ -432,11 +432,12 @@ def subcortical_regions():
     return sorted(f"{s}_{h}" for s in _sctx()[1] for h in ("left", "right"))
 
 
-def _camera(azim):
+def _camera(azim, elev=0.0):
     """-> (towards the viewer, 2x3 projection onto the page), for a camera
-    circling the brain at this azimuth, level with it."""
-    a = np.radians(azim)
-    fwd, right = np.array([np.cos(a), np.sin(a), 0.0]), np.array([-np.sin(a), np.cos(a), 0.0])
+    circling the brain at this azimuth, `elev` degrees above it."""
+    a, e = np.radians(azim), np.radians(elev)
+    fwd = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+    right = np.array([-np.sin(a), np.cos(a), 0.0])
     return fwd, np.stack([right, np.cross(fwd, right)])
 
 
@@ -722,6 +723,66 @@ def _sig_regions(sig, parcels):
     return out
 
 
+def _unhidden(seg, tri, tri_dep, tol=1.5):
+    """Segments (k, 2, 3: page x, y and depth) not hidden behind a nearer face:
+    a depth buffer of the faces' centres, `tol` mm deep so a line is not hidden
+    by the very sheet it lies on. -> (k', 2, 2)."""
+    if not len(seg):
+        return np.zeros((0, 2, 2))
+    res = 500
+    cen = tri.mean(1)
+    lo, span = cen.min(0), (cen.max(0) - cen.min(0)).max()
+    def cell(q):
+        return ((q - lo) / span * (res - 1)).astype(int).clip(0, res - 1)
+    buf = np.full((res, res), -np.inf)
+    c = cell(cen)
+    np.maximum.at(buf, (c[:, 1], c[:, 0]), tri_dep)
+    mid = seg.mean(1)
+    q = cell(mid[:, :2])
+    return seg[mid[:, 2] >= buf[q[:, 1], q[:, 0]] - tol][..., :2]
+
+
+def _seen(tri, label, res=1000):
+    """The label of the face seen at each pixel of a panel: the faces (in
+    painter's order, far to near) drawn off-screen with no antialiasing, each
+    coloured by its label, so a pixel keeps the nearest face's. -1 where no
+    face is. -> (image, lower-left corner, pixel size)."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    lo, hi = tri.reshape(-1, 2).min(0), tri.reshape(-1, 2).max(0)
+    px = (hi - lo).max() / res
+    W, H = (np.ceil((hi - lo) / px)).astype(int) + 1
+    fig = mpl.figure.Figure(figsize=(W / 100, H / 100), dpi=100, facecolor="k")
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.axis("off")
+    ax.set(xlim=(lo[0], lo[0] + W * px), ylim=(lo[1], lo[1] + H * px))
+    code = np.asarray(label, np.int64) + 1                # 0, black, is "no face"
+    rgb = np.c_[code >> 16 & 255, code >> 8 & 255, code & 255] / 255
+    ax.add_collection(PolyCollection(tri, facecolors=rgb, edgecolors=rgb, linewidths=0.6,
+                                     antialiased=False))
+    FigureCanvasAgg(fig).draw()
+    img = np.asarray(fig.canvas.buffer_rgba())[::-1, :, :3].astype(np.int64)
+    return (img[..., 0] << 16 | img[..., 1] << 8 | img[..., 2]) - 1, lo, px
+
+
+def _outline(seen, k, lo, px, sigma=1.5):
+    """Segments around the pixels where label k is seen: the 0.5 contour of
+    that mask, blurred a little so it does not stair-step. -> (n, 2, 2)."""
+    from contourpy import contour_generator
+    from scipy.ndimage import gaussian_filter
+    r, c = np.nonzero(seen == k)
+    if not len(r):
+        return np.zeros((0, 2, 2))
+    pad = int(4 * sigma) + 2                              # work on its bounding box
+    r0, c0 = max(r.min() - pad, 0), max(c.min() - pad, 0)
+    m = (seen[r0:r.max() + pad, c0:c.max() + pad] == k).astype(float)
+    m = np.pad(gaussian_filter(m, sigma), 1)              # closed at the crop's edge
+    lines = [l for l in contour_generator(z=m).lines(0.5) if len(l) > 1]
+    if not lines:
+        return np.zeros((0, 2, 2))
+    seg = np.concatenate([np.stack([l[:-1], l[1:]], 1) for l in lines])
+    return (seg - 1 + [c0, r0]) * px + lo
+
+
 def _borders(f, lab, uv, smooth=4):
     """Segments along the borders between labels: through the midpoints of the
     edges a face's labels change across, meeting at its centre where a face
@@ -739,11 +800,11 @@ def _borders(f, lab, uv, smooth=4):
     pairs += [np.stack([cen, key[i][three]], 1) for i in range(3)]
     pairs = np.concatenate(pairs)
     if not len(pairs):
-        return np.zeros((0, 2, 2))
+        return np.zeros((0, 2, uv.shape[1]))
     ids, idx = np.unique(pairs, return_inverse=True)
     idx = idx.reshape(-1, 2)
     mid = ids < N * N
-    pos = np.empty((len(ids), 2))
+    pos = np.empty((len(ids), uv.shape[1]))
     pos[mid] = (uv[ids[mid] // N] + uv[ids[mid] % N]) / 2
     pos[~mid] = uv[f[ids[~mid] - N * N]].mean(1)
     A = sparse.coo_matrix((np.ones(2 * len(idx)), (np.r_[idx[:, 0], idx[:, 1]],
@@ -759,7 +820,7 @@ def _borders(f, lab, uv, smooth=4):
 def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
                  hemisphere=None, view=None, position="dispersed", threshold=None,
                  smooth=2, cmap="Spectral", vmin=None, vmax=None, na_color="0.85",
-                 parcellation=None, edgecolor="w", lw=0.4, sulc=0.5,
+                 parcellation=None, edgecolor="w", lw=0.4, sulc=None, style="flat",
                  sig_color="k", sig_lw=1.5, dim=None, background="w",
                  figsize=None, title="", ylabel="", colorbar=True, ax=None):
     """Vertex-wise data on the cortical surface, laid out like the flat panels.
@@ -774,8 +835,14 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
     surf : fsaverage name ("fsaverage5", "fsaverage6", ...) from nilearn's cache,
            a folder laid out the same way, or a FreeSurfer subject folder
            (surf/lh.inflated, surf/lh.sulc, ...). mesh : "infl", "pial", "white".
+    style : "flat" (ggseg's look: two-tone sulci, soft light) or "3d" (smooth
+            light with a highlight, so the folds read from the shading; made
+            for mesh="pial" and view="oblique").
+    view : "lateral", "medial", or "oblique" (from the side, a little in front
+           and above); None for lateral and medial.
     sulc : 0 to 1, how much the sulci darken the data, so the folds show
            through it; 0 is flat colour, 1 the bare surface's own shading.
+           Default 0.5 for style="flat", 0 for "3d" (the light shows them).
     threshold : values with |value| under it show the bare surface.
     smooth : rounds of smoothing on the `sig` and parcellation borders;
              0 follows the mesh exactly.
@@ -785,7 +852,11 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
            (Glasser), any annot on fsaverage or this mesh, or a label per vertex.
     Returns (fig, ax); matplotlib only, no 3-D toolkit.
     """
-    surface, sulc_strength = _cortex(surf, mesh), sulc
+    if style not in ("flat", "3d"):
+        raise ValueError(f"style must be 'flat' or '3d', not {style!r}")
+    flat = style == "flat"
+    surface = _cortex(surf, mesh)
+    sulc_strength = (0.5 if flat else 0.0) if sulc is None else sulc
     data = _per_hemi(data, surface, "data")
     parcels = _parcels(parcellation, surface) if parcellation is not None else {}
     if _is_names(sig):
@@ -794,7 +865,8 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
         sig = _sig_regions(sig, parcels)
     else:
         sig = {h: [m.astype(bool)] for h, m in _per_hemi(sig, surface, "sig").items()}
-    sel = [p for p in _SCTX_PANELS if view in (None, p[1]) and hemisphere in (None, p[0])]
+    sel = [p for p in _SCTX_PANELS + [("left", "oblique", 155), ("right", "oblique", 25)]
+           if (view == p[1] if view else p[1] != "oblique") and hemisphere in (None, p[0])]
     if not sel:
         raise ValueError(f"no panel matches hemisphere={hemisphere!r} view={view!r}")
 
@@ -807,14 +879,15 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
     panels = []
     for hemi, side, azim in sel:
         v, f, n, sulc = surface[hemi]
-        fwd, P = _camera(azim)
+        fwd, P = _camera(azim, 20 if side == "oblique" else 0)
         uv, dep = v @ P.T, v @ fwd
         front = (n @ fwd) > 0
         ff = f[front]
 
         # The bare surface is ggseg's grey, a shade darker down the sulci.
         face = np.tile(na, (len(ff), 1))
-        face[sulc[ff].mean(1) > 0, :3] *= 0.8
+        if flat:
+            face[sulc[ff].mean(1) > 0, :3] *= 0.8
         if hemi in data:
             val = data[hemi].astype(float)[ff].mean(1)
             show = np.isfinite(val) & (np.abs(val) >= (threshold or 0))
@@ -826,17 +899,30 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
             faded = np.any(sig[hemi], 0)[ff].sum(1) < 2
             face[faded] = dim * face[faded] + (1 - dim) * np.asarray(bg)
         light = fwd + 0.45 * P[1] - 0.25 * P[0]
-        face[:, :3] *= (0.6 + 0.4 * np.clip(n[front] @ (light / np.linalg.norm(light)),
-                                            0, 1))[:, None]
+        light /= np.linalg.norm(light)
+        if flat:
+            face[:, :3] *= (0.6 + 0.4 * np.clip(n[front] @ light, 0, 1))[:, None]
+        else:
+            # Smooth shading: each face lit with the mean of its corners'
+            # normals (each the mean of the faces around it), Blinn-Phong with a
+            # soft highlight -- pyvista's smooth_shading, specular=0.25.
+            vn = np.zeros_like(v)
+            np.add.at(vn, f.ravel(), np.repeat(n, 3, 0))
+            fn = vn[ff].sum(1)
+            fn /= np.linalg.norm(fn, axis=1, keepdims=True) + 1e-12
+            half = (light + fwd) / np.linalg.norm(light + fwd)
+            diffuse = np.clip(fn @ light, 0, 1)
+            spec = np.clip(fn @ half, 0, 1) ** 30
+            face[:, :3] = np.clip(face[:, :3] * (0.35 + 0.65 * diffuse)[:, None]
+                                  + 0.25 * spec[:, None], 0, 1)
         order = np.argsort(dep[ff].mean(1))                  # painter's algorithm
+        uvd = np.c_[uv, dep]                                 # lines carry depth
 
         # The border of `sig` is its 0.5 contour: each face it crosses holds one
         # segment, between the two edges where the mask goes from in to out.
-        # One contour per region, so touching regions are not merged.
-        # ponytail: only back faces are culled, so a front face hidden behind a
-        # nearer fold could show its border through; the inflated mesh has none
-        # to speak of. A depth buffer, as in plot_subcortical, if pial needs it.
-        seg = [np.zeros((0, 2, 2))]
+        # One contour per region, so touching regions are not merged. Lines on
+        # faces hidden behind a nearer fold (pial) are dropped by _unhidden.
+        seg = [np.zeros((0, 2, 3))]
         if smooth and sig.get(hemi):
             e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
             A = sparse.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]],
@@ -854,12 +940,31 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
             pts = []
             for a, b in ((0, 1), (1, 2), (2, 0)):
                 t = ((0.5 - mf[:, a]) / np.where(mf[:, b] == mf[:, a], 1, mf[:, b] - mf[:, a]))
-                p = uv[ff[:, a]] + t[:, None] * (uv[ff[:, b]] - uv[ff[:, a]])
+                p = uvd[ff[:, a]] + t[:, None] * (uvd[ff[:, b]] - uvd[ff[:, a]])
                 pts.append(np.where((inside[:, a] != inside[:, b])[:, None], p, np.nan))
             pts = np.stack(pts, 1)[cut]                      # 2 of the 3 are set
-            seg.append(np.array([q[np.isfinite(q[:, 0])] for q in pts]).reshape(-1, 2, 2))
-        seg = np.concatenate(seg)
-        edges = _borders(ff, parcels[hemi], uv, 2 * smooth) if hemi in parcels else np.zeros((0, 2, 2))
+            seg.append(np.array([q[np.isfinite(q[:, 0])] for q in pts]).reshape(-1, 2, 3))
+        tri, tdep = uv[ff], dep[ff].mean(1)
+        seg = _unhidden(np.concatenate(seg), tri, tdep)
+        edges = (_unhidden(_borders(ff, parcels[hemi], uvd, 2 * smooth), tri, tdep)
+                 if hemi in parcels else np.zeros((0, 2, 2)))
+        if not flat:
+            # On a folded surface a border mostly runs down the sulcal walls, so
+            # tracing it on the mesh leaves only dashes. Outline what is seen
+            # instead: which region each pixel shows, then each one's contour.
+            masks = sig.get(hemi, [])
+            if masks:
+                which = np.full(len(ff), len(masks))
+                for k, m in enumerate(masks):
+                    which[m[ff].sum(1) >= 2] = k
+                seen, lo, px = _seen(tri[order], which[order])
+                seg = np.concatenate([np.zeros((0, 2, 2))] + [
+                    _outline(seen, k, lo, px, 1 + 0.5 * smooth) for k in range(len(masks))])
+            if hemi in parcels:
+                _, lab = np.unique(parcels[hemi][ff[:, 0]], return_inverse=True)
+                seen, lo, px = _seen(tri[order], lab[order])
+                edges = np.concatenate([np.zeros((0, 2, 2))] + [
+                    _outline(seen, k, lo, px, 1 + 0.5 * smooth) for k in np.unique(lab)])
         panels.append((uv[ff][order], face[order], seg, edges))
 
     off, fig, ax = _tile(sel, [t for t, *_ in panels], position, figsize, background, ax)

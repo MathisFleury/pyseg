@@ -349,6 +349,23 @@ fig, cax = pyseg.plot_surface(vals, surf=subj, hemisphere="left", view="lateral"
 assert np.allclose([x for x in cax.collections][0].get_facecolor(), faces(sulc=0.5))
 plt.close(fig)
 
+# style="3d": smooth light instead of ggseg's two tones, and the sig outline
+# traced around what is seen -- one closed outline per region, both regions.
+assert not np.allclose(faces(style="3d"), faces())
+fig, cax = pyseg.plot_surface(vals, surf=wd, hemisphere="left", view="lateral", style="3d",
+                              sig=["b", "c"], parcellation=os.path.join(wd, "{hemi}.test.annot"))
+sig3d = [x for x in cax.collections if isinstance(x, LineCollection) and x.get_zorder() == 3]
+assert sig3d and len(sig3d[0].get_segments()) > 20
+plt.close(fig)
+fig, cax = pyseg.plot_surface(vals, surf=wd, view="oblique")         # one panel per hemisphere
+assert len([x for x in cax.collections if not isinstance(x, LineCollection)]) == 2
+plt.close(fig)
+try:
+    pyseg.plot_surface(vals, surf=wd, style="glossy")
+    raise AssertionError("unknown style accepted")
+except ValueError:
+    pass
+
 # cortex= draws that hemisphere's cortex behind the subcortical structures.
 fig, cax = pyseg.plot_subcortical({"hippocampus_left": 1.0}, hemisphere="left",
                                   view="lateral", cortex=subj)

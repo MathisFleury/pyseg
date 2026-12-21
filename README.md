@@ -204,6 +204,21 @@ colours, 1 the same shading as the bare grey surface.
 
 ![](examples/surface_sulc.png)
 
+`style="3d"` draws the folded pial surface the way a 3-D renderer would: smooth light with a soft highlight, so
+the folds read from the shading, in matplotlib, no pyvista. `view="oblique"` looks from the side, a little in
+front and above. A border on a folded surface mostly runs down the sulcal walls, so in this style `sig` and the
+parcellation are outlined around what is seen, one closed outline per region, and nothing behind a fold shows
+through:
+
+```python
+fs = "$FREESURFER_HOME/subjects/fsaverage"          # a FreeSurfer subject folder works as surf=
+pyseg.plot_surface(d, surf=fs, mesh="pial", style="3d", view="oblique", hemisphere="left",
+                   sig=["superiorparietal_left", "precuneus_left"],
+                   parcellation=f"{fs}/label/{{hemi}}.aparc.annot", cmap="RdBu_r")
+```
+
+![](examples/surface_3d.png)
+
 `parcellation=` outlines an atlas over the map, in white under the `sig` border:
 
 ```python
