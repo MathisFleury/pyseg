@@ -2,88 +2,130 @@
 
     python examples/tour.py
 
-Saves examples/overview.png, every figure the tour makes in one image. The
-surface plot needs fsaverage6 in nilearn's cache and a FreeSurfer fsaverage
-label folder (here MNE's copy); set FS to yours.
+Then lays the figures out as examples/overview.png (yabplot's overview was the
+model). The surface plot needs fsaverage6 in nilearn's cache and a FreeSurfer
+fsaverage label folder (here MNE's copy); set FS to yours.
 """
+import io
 import os
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
 
 # --- README tour: start ---
 import numpy as np
-import pandas as pd
 import pyseg
 
 print(pyseg.__version__)
 print(pyseg.brain_atlases())                 # atlas -> number of regions
 print(pyseg.brain_regions("dk")[:3])         # the names data is keyed by
 
-# cortical regions: values, significant ones outlined on top, the rest faded
-t = {"superiorfrontal_left": 2.1, "insula_left": -1.4, "precuneus_left": 3.2,
-     "lateraloccipital_left": -2.6, "superiortemporal_left": 1.2}
-fig, ax = pyseg.plot_brain(t, atlas="dk", sig=["precuneus_left", "lateraloccipital_left"],
-                           dim=0.5, hemisphere="left", cmap="RdBu_r", vmin=-3, vmax=3,
-                           ylabel="t", title="plot_brain: dk, sig + dim")
+def demo(atlas):
+    """A made-up map: each region's height in the figure, 0 (low) to 1 (high)."""
+    df = pyseg.as_brain_df(atlas).dropna(subset=["region"])
+    return df.groupby("region").y.mean().rank(pct=True)   # Series: region -> value
 
-# any of the 23 atlases; data can also be an array in brain_regions() order
-regs = pyseg.brain_regions("schaefer7_400")
-fig, ax = pyseg.plot_brain(np.sin(np.arange(len(regs)) / 7), atlas="schaefer7_400",
-                           position="stacked", cmap="viridis",
-                           title="plot_brain: schaefer7_400, stacked")
+# cortical regions, significant ones outlined on top (dim=0.3 would fade the rest)
+fig, ax = pyseg.plot_brain(demo("dk"), atlas="dk", sig=["superiorparietal_left", "insula_left"],
+                           cmap="viridis")
+
+# any of the 23 atlases
+fig, ax = pyseg.plot_brain(demo("schaefer7_400"), atlas="schaefer7_400", cmap="viridis")
 
 # subcortical structures: as aseg slices, or as surfaces
-fig, ax = pyseg.plot_aseg({"hippocampus_left": 2.5, "thalamusproper_right": -1.0,
-                           "putamen_left": 1.0}, sig=["hippocampus_left"],
-                          cmap="RdBu_r", vmin=-3, vmax=3, title="plot_aseg")
+fig, ax = pyseg.plot_aseg(demo("aseg"), sig=["hippocampus_left"], cmap="viridis")
 regs = pyseg.subcortical_regions()
-fig, ax = pyseg.plot_subcortical(np.arange(len(regs), dtype=float), sig=["hippocampus_left"],
-                                 cmap="plasma", title="plot_subcortical")
+fig, ax = pyseg.plot_subcortical(np.linspace(0, 1, len(regs)), sig=["hippocampus_left"],
+                                 cmap="viridis", view="lateral")
 
 # white-matter tracts (JHU)
-regs = pyseg.brain_regions("jhu")
-fig, ax = pyseg.plot_tracts({r: np.cos(i) for i, r in enumerate(regs)}, cmap="coolwarm",
-                            title="plot_tracts: jhu")
+fig, ax = pyseg.plot_tracts(demo("jhu"), sig=["Corticospinal tract L"], cmap="viridis")
 
-# connectome: arcs between region centroids, over the same atlas
-regs = [r for r in pyseg.brain_regions("dk") if r.endswith("_left")]
-w = np.random.default_rng(0).normal(size=(len(regs), len(regs)))
-fig, ax = pyseg.plot_connectome(pd.DataFrame((w + w.T) / 2, regs, regs), hemisphere="left",
-                                view="lateral", threshold=1.5, title="plot_connectome")
-
-# vertex-wise map on fsaverage6 (sulcal depth stands in for your map), with the
-# DK atlas on top and two regions outlined each on its own
+# vertex-wise map on fsaverage6 (here each vertex's height), DK borders on top,
+# two touching regions outlined each on its own
 FS = os.path.expanduser("~/mne_data/MNE-fsaverage-data/fsaverage/label")   # any fsaverage/label
 mesh = os.path.expanduser("~/nilearn_data/fsaverage6")
 import nibabel as nib
-d = np.concatenate([nib.load(f"{mesh}/sulc_{h}.gii.gz").darrays[0].data for h in ("left", "right")])
-fig, ax = pyseg.plot_surface(d, sig=["posteriorcingulate_left", "isthmuscingulate_left"],
-                             parcellation=f"{FS}/{{hemi}}.aparc.annot", hemisphere="left",
-                             cmap="RdBu_r", vmin=-1.5, vmax=1.5, ylabel="sulc",
-                             title="plot_surface: fsaverage6 + DK")
+z = np.concatenate([nib.load(f"{mesh}/infl_{h}.gii.gz").darrays[0].data[:, 2]
+                    for h in ("left", "right")])
+fig, ax = pyseg.plot_surface(z, sig=["posteriorcingulate_left", "isthmuscingulate_left"],
+                             parcellation=f"{FS}/{{hemi}}.aparc.annot", cmap="viridis",
+                             hemisphere="left")
 # --- README tour: end ---
 
-# One image of every figure above, two per row. Each is set to the same width
-# first, so their text comes out the same size.
-import io
-imgs = []
-for n in plt.get_fignums():
+# ---------------------------------------------------------------------------
+# The overview: the figures above without colorbars, under the function that
+# made each, with the helpers listed beside them.
+plt.rcParams["font.family"] = "Arial"           # has a real bold, unlike Helvetica here
+GREY, BOX = "#8a8a8a", "#e4e4e4"
+
+
+def image(n):
     f = plt.figure(n)
-    w, h = f.get_size_inches()
-    f.set_size_inches(7, 7 * h / w)
+    for a in f.axes[1:]:                     # the colorbar
+        a.remove()
+    f.axes[0].set_title("")
     buf = io.BytesIO()
-    f.savefig(buf, dpi=120, bbox_inches="tight", facecolor="w")
+    f.savefig(buf, dpi=200, bbox_inches="tight", pad_inches=0.02, facecolor="w")
     buf.seek(0)
-    imgs.append(plt.imread(buf))
-rows = -(-len(imgs) // 2)
-grid, axes = plt.subplots(rows, 2, figsize=(14, 2.8 * rows), facecolor="w")
-for a in axes.flat:
-    a.axis("off")
-for a, im in zip(axes.flat, imgs):
-    a.imshow(im)
-grid.tight_layout()
+    return plt.imread(buf)
+
+
+def fn(name, args=""):                       # pyseg.**name**(args)
+    return [("pyseg.", "normal"), (name, "bold"), (f"({args})", "normal")]
+
+
+def say(fig, x, y, parts, ha="left", **kw):
+    """Text in runs of normal and bold, set one after the other."""
+    r = fig.canvas.get_renderer()
+    for text, weight in parts:
+        t = fig.text(x, y, text, weight=weight, va="center", **kw)
+        x += t.get_window_extent(r).width / fig.bbox.width
+
+
+dk, schaefer, aseg, sctx, tracts, surface = plt.get_fignums()
+panels = [(fn("plot_brain"), dk), (fn("plot_surface"), surface),
+          (fn("plot_aseg"), aseg), (fn("plot_subcortical"), sctx),
+          (fn("plot_tracts"), tracts), (fn("plot_brain", 'atlas="schaefer7_400"'), schaefer)]
+panels = [(t, image(n)) for t, n in panels]
+helpers = [("atlas", ["brain_atlases", "brain_regions", "brain_labels", "brain_views",
+                      "subcortical_regions"]),
+           ("ggplot", ["geom_brain", "as_brain_df"]),
+           ("3D", ["outline_meshes"])]
+
+fig = plt.figure(figsize=(18, 10.4), facecolor="w")
+T = fig.text
+say(fig, 0.012, 0.955, [("pyseg", "bold"), (": ggseg-style brain plots", "normal")],
+    size=34, color=GREY)
+fig.add_artist(plt.Line2D([0.47, 0.988], [0.955, 0.955], color=GREY, lw=2.5))
+T(0.988, 0.915, "significance outlines that stay on top", size=15, color=GREY, ha="right")
+
+# left column: helpers
+y = 0.86
+for head, names in helpers:
+    say(fig, 0.012, y, [(head, "bold"), (" functions", "normal")], size=20, color=GREY)
+    h = 0.035 + 0.05 * len(names)
+    fig.add_artist(Rectangle((0.012, y - 0.035 - h), 0.25, h, transform=fig.transFigure,
+                             fill=False, ec=BOX, lw=5))
+    for i, n in enumerate(names):
+        say(fig, 0.03, y - 0.077 - 0.05 * i, fn(n), size=15)
+    y -= h + 0.12
+
+# right: the plots, two per row
+say(fig, 0.285, 0.86, [("plotting", "bold"), (" functions", "normal")], size=20, color=GREY)
+x0, x1, top, bottom = 0.285, 0.988, 0.825, 0.02
+fig.add_artist(Rectangle((x0, bottom), x1 - x0, top - bottom, transform=fig.transFigure,
+                         fill=False, ec=BOX, lw=5))
+cw, rh = (x1 - x0) / 2, (top - bottom) / 3
+for k, (title, im) in enumerate(panels):
+    cx, cy = x0 + (k % 2) * cw, top - (k // 2) * rh
+    say(fig, cx + 0.02, cy - 0.04, title, size=15)
+    ax = fig.add_axes([cx + 0.02, cy - rh + 0.015, cw - 0.04, rh - 0.08])
+    ax.imshow(im)
+    ax.axis("off")
+
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overview.png")
-grid.savefig(out, dpi=110, facecolor="w")
+fig.savefig(out, dpi=150, facecolor="w")
 print(out)

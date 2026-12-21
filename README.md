@@ -50,60 +50,49 @@ python test_pyseg.py       # check
 
 ## Quick start
 
-One plot of each kind, on made-up data. It is [`examples/tour.py`](examples/tour.py), which also writes the image
-below. The surface plot needs fsaverage6 (nilearn fetches it) and a FreeSurfer `fsaverage/label` folder.
+Each plot, on a made-up map (every region's height), in one colormap. This is
+[`examples/tour.py`](examples/tour.py), which also lays the figures out as the image below. The surface plot
+needs fsaverage6 (nilearn fetches it) and a FreeSurfer `fsaverage/label` folder.
 
 ```python
 import numpy as np
-import pandas as pd
 import pyseg
 
 print(pyseg.__version__)
 print(pyseg.brain_atlases())                 # atlas -> number of regions
 print(pyseg.brain_regions("dk")[:3])         # the names data is keyed by
 
-# cortical regions: values, significant ones outlined on top, the rest faded
-t = {"superiorfrontal_left": 2.1, "insula_left": -1.4, "precuneus_left": 3.2,
-     "lateraloccipital_left": -2.6, "superiortemporal_left": 1.2}
-fig, ax = pyseg.plot_brain(t, atlas="dk", sig=["precuneus_left", "lateraloccipital_left"],
-                           dim=0.5, hemisphere="left", cmap="RdBu_r", vmin=-3, vmax=3,
-                           ylabel="t", title="plot_brain: dk, sig + dim")
+def demo(atlas):
+    """A made-up map: each region's height in the figure, 0 (low) to 1 (high)."""
+    df = pyseg.as_brain_df(atlas).dropna(subset=["region"])
+    return df.groupby("region").y.mean().rank(pct=True)   # Series: region -> value
 
-# any of the 23 atlases; data can also be an array in brain_regions() order
-regs = pyseg.brain_regions("schaefer7_400")
-fig, ax = pyseg.plot_brain(np.sin(np.arange(len(regs)) / 7), atlas="schaefer7_400",
-                           position="stacked", cmap="viridis",
-                           title="plot_brain: schaefer7_400, stacked")
+# cortical regions, significant ones outlined on top (dim=0.3 would fade the rest)
+fig, ax = pyseg.plot_brain(demo("dk"), atlas="dk", sig=["superiorparietal_left", "insula_left"],
+                           cmap="viridis")
+
+# any of the 23 atlases
+fig, ax = pyseg.plot_brain(demo("schaefer7_400"), atlas="schaefer7_400", cmap="viridis")
 
 # subcortical structures: as aseg slices, or as surfaces
-fig, ax = pyseg.plot_aseg({"hippocampus_left": 2.5, "thalamusproper_right": -1.0,
-                           "putamen_left": 1.0}, sig=["hippocampus_left"],
-                          cmap="RdBu_r", vmin=-3, vmax=3, title="plot_aseg")
+fig, ax = pyseg.plot_aseg(demo("aseg"), sig=["hippocampus_left"], cmap="viridis")
 regs = pyseg.subcortical_regions()
-fig, ax = pyseg.plot_subcortical(np.arange(len(regs), dtype=float), sig=["hippocampus_left"],
-                                 cmap="plasma", title="plot_subcortical")
+fig, ax = pyseg.plot_subcortical(np.linspace(0, 1, len(regs)), sig=["hippocampus_left"],
+                                 cmap="viridis", view="lateral")
 
 # white-matter tracts (JHU)
-regs = pyseg.brain_regions("jhu")
-fig, ax = pyseg.plot_tracts({r: np.cos(i) for i, r in enumerate(regs)}, cmap="coolwarm",
-                            title="plot_tracts: jhu")
+fig, ax = pyseg.plot_tracts(demo("jhu"), sig=["Corticospinal tract L"], cmap="viridis")
 
-# connectome: arcs between region centroids, over the same atlas
-regs = [r for r in pyseg.brain_regions("dk") if r.endswith("_left")]
-w = np.random.default_rng(0).normal(size=(len(regs), len(regs)))
-fig, ax = pyseg.plot_connectome(pd.DataFrame((w + w.T) / 2, regs, regs), hemisphere="left",
-                                view="lateral", threshold=1.5, title="plot_connectome")
-
-# vertex-wise map on fsaverage6 (sulcal depth stands in for your map), with the
-# DK atlas on top and two regions outlined each on its own
+# vertex-wise map on fsaverage6 (here each vertex's height), DK borders on top,
+# two touching regions outlined each on its own
 FS = os.path.expanduser("~/mne_data/MNE-fsaverage-data/fsaverage/label")   # any fsaverage/label
 mesh = os.path.expanduser("~/nilearn_data/fsaverage6")
 import nibabel as nib
-d = np.concatenate([nib.load(f"{mesh}/sulc_{h}.gii.gz").darrays[0].data for h in ("left", "right")])
-fig, ax = pyseg.plot_surface(d, sig=["posteriorcingulate_left", "isthmuscingulate_left"],
-                             parcellation=f"{FS}/{{hemi}}.aparc.annot", hemisphere="left",
-                             cmap="RdBu_r", vmin=-1.5, vmax=1.5, ylabel="sulc",
-                             title="plot_surface: fsaverage6 + DK")
+z = np.concatenate([nib.load(f"{mesh}/infl_{h}.gii.gz").darrays[0].data[:, 2]
+                    for h in ("left", "right")])
+fig, ax = pyseg.plot_surface(z, sig=["posteriorcingulate_left", "isthmuscingulate_left"],
+                             parcellation=f"{FS}/{{hemi}}.aparc.annot", cmap="viridis",
+                             hemisphere="left")
 
 fig.savefig("fig.pdf")     # every plot returns (fig, ax); none calls plt.show()
 ```
