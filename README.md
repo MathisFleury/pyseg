@@ -16,6 +16,38 @@
   <img src="https://img.shields.io/badge/backend-matplotlib%20%7C%20plotnine-lightgrey" alt="backend">
 </p>
 
+---
+
+We really like [ggseg](https://github.com/ggseg/ggseg). We also really like
+Python. `pyseg` brings ggseg's look and its vocabulary across: the same atlases,
+the same `position` / `hemisphere` / `view`, drawn with matplotlib — or as a
+[plotnine](https://plotnine.org) layer, if you miss the grammar.
+
+It adds the one thing we kept fixing by hand afterwards. Outlines marking
+significant regions are drawn as their own pass, above every fill, so a
+neighbouring region can never paint over them and the figure comes out of the
+script ready to use.
+
+## Features
+
+- **Significance outlines that stay on top** — the reason this exists.
+- **`dim=`** to fade everything that is not significant.
+- **23 atlases** bundled — dk, aseg, glasser, jhu and 19 Schaefer
+  parcellations — with no R needed to use them.
+- **ggseg's layout**: `position`, `hemisphere`, `view`, in ggseg's own vocabulary.
+- **Vertex-wise maps** on fsaverage or any FreeSurfer subject, flat or in 3-D with
+  soft shading, sulci underneath, and atlas regions outlined by name.
+- **Subcortical structures in 3-D**, alone or inside a see-through cortex.
+- **Forgiving region names** — FreeSurfer output plots without renaming a thing.
+- **Clean geometry** — stray specks and coarse corners smoothed out on load.
+- **Two backends** — matplotlib, or a `plotnine` layer for the full ggplot grammar.
+- **Connectomes** — arcs between region centroids, over the same atlas.
+- **Outlines on someone else's 3-D scene** — silhouette a structure in a
+  pyvista/yabplot render.
+
+No pyvista, no OpenGL: everything is matplotlib, so any figure saves straight to
+PDF, outlines as vector lines.
+
 ## Install
 
 ```sh

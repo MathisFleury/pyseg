@@ -3,20 +3,6 @@
 Everything the README leaves out: layouts, data forms, every plot's options,
 region names, atlases and the geometry cleanup.
 
-## Features
-
-- **Significance outlines that stay on top** — the reason this exists.
-- **`dim=`** to fade everything that is not significant.
-- **23 atlases** bundled — dk, aseg, glasser, jhu and 19 Schaefer
-  parcellations — with no R needed to use them.
-- **ggseg's layout**: `position`, `hemisphere`, `view`, in ggseg's own vocabulary.
-- **Forgiving region names** — FreeSurfer output plots without renaming a thing.
-- **Clean geometry** — stray specks and coarse corners smoothed out on load.
-- **Two backends** — matplotlib, or a `plotnine` layer for the full ggplot grammar.
-- **Connectomes** — arcs between region centroids, over the same atlas.
-- **Outlines on someone else's 3-D scene** — silhouette a structure in a
-  pyvista/yabplot render.
-
 ## Colours, data, dimming
 
 Colours follow ggseg: white borders between regions (`edgecolor`), grey where
