@@ -56,20 +56,83 @@ pip install -e .              # add [ggplot] for the plotnine layer
 
 ## Quick start
 
+Every plot, then the ggplot grammar. Runs as is: the surface needs fsaverage6 in nilearn's
+cache, the grammar needs `plotnine`.
+
 ```python
+import os
+import nibabel as nib
 import numpy as np
+import pandas as pd
 import pyseg
 
-t = {"superiorparietal_left": 3.1, "insula_left": 2.8, "precuneus_left": 1.2}   # region -> value
-hits = ["superiorparietal_left", "insula_left"]                                 # outlined on top
+# ---- what is bundled ------------------------------------------------------
+print(pyseg.brain_atlases())                 # atlas -> number of regions
+regions = pyseg.brain_regions("dk")          # the names your data is keyed by
+print(regions[:3])                           # ['bankssts_left', 'bankssts_right', ...]
 
-fig, ax = pyseg.plot_brain(t, sig=hits)                          # cortex, any of 23 atlases
-fig, ax = pyseg.plot_aseg({"hippocampus_left": 2.5}, sig=["hippocampus_left"])
-fig, ax = pyseg.plot_subcortical({"hippocampus_left": 2.5}, sig=["hippocampus_left"], cortex=True)
-fig, ax = pyseg.plot_tracts({"Corticospinal tract L": 3.0}, sig=["Corticospinal tract L"])
-fig, ax = pyseg.plot_surface(np.random.randn(2 * 40962), style="3d")   # one value per fsaverage6 vertex
+rng = np.random.default_rng(0)
+t = pd.Series(rng.normal(0, 1.3, len(regions)), index=regions)   # a made-up t-map
+hits = list(t[t.abs() > 2.3].index)                              # its "significant" regions
 
-fig.savefig("fig.pdf")
+# ---- cortical atlases, ggseg's layout, outlines on top --------------------
+fig, ax = pyseg.plot_brain(t, sig=hits, cmap="RdBu_r", vmin=-3, vmax=3)
+fig, ax = pyseg.plot_brain(t, sig=hits, dim=0.3, cmap="RdBu_r")         # fade the rest
+fig, ax = pyseg.plot_brain(t, position="stacked", hemisphere="left")    # ggseg's facets
+s400 = pyseg.brain_regions("schaefer7_400")
+fig, ax = pyseg.plot_brain(rng.random(len(s400)), atlas="schaefer7_400",  # an array works too,
+                           cmap="viridis")                                 # in brain_regions order
+
+# ---- subcortical: aseg slices, or 3-D inside a see-through cortex ---------
+sub = {"hippocampus_left": 2.6, "amygdala_left": 1.4, "thalamus_left": -0.8}
+fig, ax = pyseg.plot_aseg(sub, sig=["hippocampus_left"], cmap="RdBu_r")
+fig, ax = pyseg.plot_subcortical(sub, sig=["hippocampus_left"], cortex=True, cmap="RdBu_r")
+
+# ---- white-matter tracts (JHU) --------------------------------------------
+fig, ax = pyseg.plot_tracts({"Corticospinal tract L": 3.0, "Forceps major": 1.2},
+                            sig=["Corticospinal tract L"], cmap="Reds")
+
+# ---- vertex-wise maps on fsaverage6 (nilearn's cache, or any FreeSurfer subject)
+mesh = os.path.expanduser("~/nilearn_data/fsaverage6")
+thick = np.concatenate([nib.load(f"{mesh}/thick_{h}.gii.gz").darrays[0].data
+                        for h in ("left", "right")])           # left then right
+thick[thick < 1] = np.nan                                      # medial wall: no data, grey
+fig, ax = pyseg.plot_surface(thick, cmap="viridis", sulc=1)                 # flat, sulci under
+fig, ax = pyseg.plot_surface(thick, mesh="pial", style="3d", hemisphere="left",
+                             cmap="viridis", sig=thick > 3.4)               # vertex mask outlined
+
+# ---- connectome: a square DataFrame indexed by region ---------------------
+left = [r for r in regions if r.endswith("_left")][:12]
+w = pd.DataFrame(rng.normal(0, 0.3, (12, 12)), index=left, columns=left)
+fig, ax = pyseg.plot_connectome((w + w.T) / 2, hemisphere="left", threshold=0.3)
+
+fig.savefig("fig.pdf")       # every plot returns (fig, ax); none calls plt.show()
+
+# ---- the ggplot grammar (pip install -e ".[ggplot]") ----------------------
+from plotnine import (aes, coord_equal, facet_grid, geom_polygon, ggplot, labs,
+                      scale_fill_gradient2, theme, theme_void)
+
+# geom_brain: the same plot as a plotnine object -- add scales, labels, themes
+p = (pyseg.geom_brain(t, sig=hits)
+     + scale_fill_gradient2(low="#2166ac", high="#b2182b", limits=(-3, 3))
+     + labs(fill="t", title="Group difference")
+     + theme(figure_size=(8, 3)))
+p.save("ggplot.pdf")
+
+# or the whole grammar from the tidy atlas: two contrasts, one facet each
+long = pd.concat([pd.DataFrame({"region": regions, "t": t.values, "contrast": "group"}),
+                  pd.DataFrame({"region": regions, "t": -t.values / 2, "contrast": "age"})])
+atlas = pyseg.as_brain_df("dk")             # tidy polygons: region, hemi, panel, ring, x, y
+df = pd.concat([atlas.assign(contrast=c) for c in long.contrast.unique()]) \
+       .merge(long, on=["region", "contrast"], how="left")
+p = (ggplot(df, aes("x", "y", group="ring"))
+     + geom_polygon(aes(fill="t"), colour="white", size=0.2)
+     + geom_polygon(data=df[df.region.isin(hits) & (df.contrast == "group")],
+                    fill="none", colour="black", size=0.8)     # outlines as their own layer
+     + facet_grid("contrast ~ panel")                         # views across, contrasts down
+     + scale_fill_gradient2(low="#2166ac", high="#b2182b", limits=(-3, 3), na_value="#e5e5e5")
+     + coord_equal() + theme_void() + labs(fill="t"))
+p.save("ggplot_facets.pdf", width=10, height=4)
 ```
 
 ![overview](examples/overview.png)
