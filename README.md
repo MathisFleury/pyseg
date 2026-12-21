@@ -10,6 +10,8 @@
 </p>
 
 <p align="center">
+  <a href="https://pypi.org/project/pyseg-brain/"><img src="https://img.shields.io/pypi/v/pyseg-brain" alt="PyPI"></a>
+  <a href="https://doi.org/10.5281/zenodo.25008530"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25008530.svg" alt="DOI"></a>
   <img src="https://img.shields.io/badge/python-3.9%2B-blue" alt="python">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license">
   <img src="https://img.shields.io/badge/atlases-23-orange" alt="atlases">
@@ -141,6 +143,11 @@ p.save("ggplot_facets.pdf", width=10, height=4)
 ![overview](https://raw.githubusercontent.com/MathisFleury/pyseg/main/examples/overview.png)
 
 The guide covers the rest: [`docs/guide.md`](https://github.com/MathisFleury/pyseg/blob/main/docs/guide.md).
+
+## Cite
+
+If pyseg helps a paper, please cite it: [doi.org/10.5281/zenodo.25008530](https://doi.org/10.5281/zenodo.25008530)
+(always the latest version; GitHub's "Cite this repository" gives BibTeX).
 
 ## Credits
 
