@@ -482,7 +482,7 @@ def _silhouette(f, front):
 def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
                      position="dispersed", cmap="Spectral", vmin=None, vmax=None,
                      na_color="0.85", sig_color="k", sig_lw=2.0, dim=None,
-                     background="w",
+                     background="w", cortex=None, cortex_alpha=0.25,
                      figsize=None, title="", ylabel="", colorbar=True, ax=None):
     """Subcortical structures as surfaces, laid out like the flat panels.
 
@@ -494,10 +494,17 @@ def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
     view : "lateral" or "medial"; hemisphere : "left" or "right".
     position : "dispersed" (one row) or "stacked" (hemispheres x views).
     dim : opacity for everything not in `sig`, 0 to 1.
+    cortex : draw that hemisphere's cortex around the structures, for where
+             they sit: True for fsaverage6, or what `plot_surface` takes as
+             `surf` (its pial mesh is used; the structures are in fsaverage
+             space, so a subject's own surfaces will not line up).
+    cortex_alpha : 0 to 1, how much the cortex stands out from the background.
     Returns (fig, ax); matplotlib only, no 3-D toolkit.
     """
     if isinstance(sig, dict):
         sig = [k for k, v in sig.items() if v]
+    ctx = _cortex("fsaverage6" if cortex is True else cortex, "pial") if cortex else {}
+    bg = np.asarray(mpl.colors.to_rgba(background))
     data, sig = _match(set(subcortical_regions()),
                        _as_dict(data, subcortical_regions()), sig,
                        what="the subcortical surfaces")
@@ -582,16 +589,31 @@ def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
                 vis[np.flatnonzero(vis)] = np.isin(cc[idx[:, 0]],
                                                    u[cnt >= max(8, 0.15 * cnt.max())])
             segs.append(uv[e][vis])
+        # The cortex, behind everything: shaded grey, then faded toward the
+        # background, so it reads as where the structures sit and no more.
+        ctri, cface = np.zeros((0, 3, 2)), np.zeros((0, 4))
+        if hemi in ctx:
+            cv, cf, cn, _ = ctx[hemi]
+            cfront = (cn @ fwd) > 0
+            cff = cf[cfront]
+            cshade = 0.45 + 0.55 * np.clip(cn[cfront] @ (light / np.linalg.norm(light)), 0, 1)
+            cface = bg + cortex_alpha * (np.c_[np.tile(cshade[:, None] * 0.55, 3),
+                                               np.ones(len(cff))] - bg)
+            corder = np.argsort((cv @ fwd)[cff].mean(1))
+            ctri, cface = (cv @ P.T)[cff][corder], cface[corder]
         panels.append((uv[f][front][order], face[order], seam[order],
-                       np.concatenate(segs) if segs else np.zeros((0, 2, 2))))
+                       np.concatenate(segs) if segs else np.zeros((0, 2, 2)), ctri, cface))
 
-    off, fig, ax = _tile(sel, [t for t, *_ in panels], position, figsize,
-                         background, ax)
+    off, fig, ax = _tile(sel, [np.concatenate([t, c]) for t, *_, c, _ in panels],
+                         position, figsize, background, ax)
     ax.set(aspect=1)
     ax.axis("off")
     ax.set_title(title)
 
-    for (tri, face, seam, seg), d in zip(panels, off):
+    for (tri, face, seam, seg, ctri, cface), d in zip(panels, off):
+        if len(ctri):
+            ax.add_collection(PolyCollection(ctri + d, facecolors=cface, edgecolors=cface,
+                                             linewidths=0.2, zorder=0.5, rasterized=True))
         ax.add_collection(PolyCollection(tri + d, facecolors=face, edgecolors=face,
                                          linewidths=seam, zorder=1))
         if len(seg):
@@ -605,9 +627,10 @@ def plot_subcortical(data=None, sig=(), hemisphere=None, view=None,
 @lru_cache(maxsize=None)
 def _cortex(surf, mesh):
     """-> {hemi: (verts, faces, normals, sulc)} for an fsaverage-style folder:
-    {mesh}_{hemi}.gii(.gz) and sulc_{hemi}.gii(.gz), which is nilearn's layout.
-    A bare name ("fsaverage6") looks in nilearn's cache, fetching it with
-    nilearn if it is not there yet."""
+    {mesh}_{hemi}.gii(.gz) and sulc_{hemi}.gii(.gz), which is nilearn's layout,
+    or a FreeSurfer subject (surf/lh.inflated, surf/lh.sulc, ...). A bare name
+    ("fsaverage6") looks in nilearn's cache, fetching it with nilearn if it is
+    not there yet."""
     import nibabel as nib
     wd = surf if os.path.isdir(surf) else os.path.join(
         os.environ.get("NILEARN_DATA", os.path.expanduser("~/nilearn_data")), surf)
@@ -621,13 +644,20 @@ def _cortex(surf, mesh):
                 return [d.data for d in nib.load(p).darrays]
         raise FileNotFoundError(f"no {stem}.gii(.gz) in {wd}")
 
+    fs = os.path.isdir(os.path.join(wd, "surf"))           # a FreeSurfer subject
     out = {}
     for h in ("left", "right"):
-        v, f = read(f"{mesh}_{h}")
+        if fs:
+            stem = os.path.join(wd, "surf", h[0] + "h.")
+            v, f = nib.freesurfer.read_geometry(stem + {"infl": "inflated"}.get(mesh, mesh))
+            sulc = nib.freesurfer.read_morph_data(stem + "sulc")
+        else:
+            v, f = read(f"{mesh}_{h}")
+            sulc = read(f"sulc_{h}")[0]
         v, f = v.astype(float), f.astype(int)
         n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
         n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
-        out[h] = (v, f, n, read(f"sulc_{h}")[0].astype(float))
+        out[h] = (v, f, n, np.asarray(sulc, float))
     return out
 
 
@@ -729,7 +759,7 @@ def _borders(f, lab, uv, smooth=4):
 def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
                  hemisphere=None, view=None, position="dispersed", threshold=None,
                  smooth=2, cmap="Spectral", vmin=None, vmax=None, na_color="0.85",
-                 parcellation=None, edgecolor="w", lw=0.4,
+                 parcellation=None, edgecolor="w", lw=0.4, sulc=0.5,
                  sig_color="k", sig_lw=1.5, dim=None, background="w",
                  figsize=None, title="", ylabel="", colorbar=True, ax=None):
     """Vertex-wise data on the cortical surface, laid out like the flat panels.
@@ -742,7 +772,10 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
            as in plot_brain: each region gets its own outline, so touching
            regions keep the border between them. A mask is outlined as one.
     surf : fsaverage name ("fsaverage5", "fsaverage6", ...) from nilearn's cache,
-           or a folder laid out the same way. mesh : "infl", "pial", "white".
+           a folder laid out the same way, or a FreeSurfer subject folder
+           (surf/lh.inflated, surf/lh.sulc, ...). mesh : "infl", "pial", "white".
+    sulc : 0 to 1, how much the sulci darken the data, so the folds show
+           through it; 0 is flat colour, 1 the bare surface's own shading.
     threshold : values with |value| under it show the bare surface.
     smooth : rounds of smoothing on the `sig` and parcellation borders;
              0 follows the mesh exactly.
@@ -752,7 +785,7 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
            (Glasser), any annot on fsaverage or this mesh, or a label per vertex.
     Returns (fig, ax); matplotlib only, no 3-D toolkit.
     """
-    surface = _cortex(surf, mesh)
+    surface, sulc_strength = _cortex(surf, mesh), sulc
     data = _per_hemi(data, surface, "data")
     parcels = _parcels(parcellation, surface) if parcellation is not None else {}
     if _is_names(sig):
@@ -786,6 +819,7 @@ def plot_surface(data=None, sig=None, surf="fsaverage6", mesh="infl",
             val = data[hemi].astype(float)[ff].mean(1)
             show = np.isfinite(val) & (np.abs(val) >= (threshold or 0))
             face[show] = cmap(norm(val[show]))
+            face[show & (sulc[ff].mean(1) > 0), :3] *= 1 - 0.2 * sulc_strength
         if dim is not None and hemi in sig:
             # Blended into the background rather than made transparent: a see-
             # through surface would show whatever is behind it.

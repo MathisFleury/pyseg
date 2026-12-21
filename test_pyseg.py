@@ -326,6 +326,39 @@ try:
     raise AssertionError("names without a parcellation accepted")
 except ValueError:
     pass
+
+# sulc= darkens the data in the sulci (sulc > 0), and only there.
+def faces(**kw):
+    fig, cax = pyseg.plot_surface(vals, surf=wd, hemisphere="left", view="lateral",
+                                  colorbar=False, **kw)
+    fc = [x for x in cax.collections if not isinstance(x, LineCollection)][0].get_facecolor()
+    plt.close(fig)
+    return fc
+flat, folded = faces(sulc=0), faces(sulc=1)
+darker = (folded[:, :3] < flat[:, :3] - 1e-9).all(1)
+assert darker.any() and (~darker).any() and (folded[:, :3] <= flat[:, :3] + 1e-9).all()
+
+# A FreeSurfer subject folder (surf/lh.inflated, lh.sulc) plots like nilearn's layout.
+subj = tempfile.mkdtemp()
+os.makedirs(os.path.join(subj, "surf"))
+for h in ("lh", "rh"):
+    for m in ("inflated", "pial"):
+        nib.freesurfer.write_geometry(os.path.join(subj, "surf", f"{h}.{m}"), pts, tri)
+    nib.freesurfer.write_morph_data(os.path.join(subj, "surf", f"{h}.sulc"), pts[:, 2])
+fig, cax = pyseg.plot_surface(vals, surf=subj, hemisphere="left", view="lateral", colorbar=False)
+assert np.allclose([x for x in cax.collections][0].get_facecolor(), faces(sulc=0.5))
+plt.close(fig)
+
+# cortex= draws that hemisphere's cortex behind the subcortical structures.
+fig, cax = pyseg.plot_subcortical({"hippocampus_left": 1.0}, hemisphere="left",
+                                  view="lateral", cortex=subj)
+polys = [x for x in cax.collections if not isinstance(x, LineCollection)]
+assert len(polys) == 2 and polys[0].get_zorder() < polys[1].get_zorder()
+assert len(polys[0].get_paths()) > 0
+plt.close(fig)
+fig, cax = pyseg.plot_subcortical({"hippocampus_left": 1.0}, hemisphere="left", view="lateral")
+assert len([x for x in cax.collections if not isinstance(x, LineCollection)]) == 1
+plt.close(fig)
 try:
     pyseg.plot_surface(vals[:10], surf=wd)
     raise AssertionError("wrong vertex count accepted")

@@ -155,6 +155,17 @@ what `sig` draws, occluded correctly by whatever is in front of it.
 
 ![](examples/sctx_example.png)
 
+`cortex=True` draws the cortex around the structures, faded back so it shows where they sit and no more
+(`cortex_alpha=`, 0 to 1, sets how much). It is fsaverage6's pial surface from nilearn's cache; pass any
+`surf` that `plot_surface` takes instead. The structures are in fsaverage space, so use an fsaverage, not a
+subject's own surfaces:
+
+```python
+pyseg.plot_subcortical(t, sig=hits, cortex=True)
+```
+
+![](examples/sctx_cortex.png)
+
 If you would rather render with [yabplot](https://github.com/teanijarv/yabplot),
 which does real 3-D through pyvista, pyseg can add the outline to the scene it
 returns:
@@ -183,9 +194,13 @@ pyseg.plot_surface(d, sig=p_fdr < 0.05, surf="fsaverage6",   # left then right
 
 `d` is one value per vertex, left hemisphere first (nilearn's order), or
 `{"left": ..., "right": ...}`. The mesh is read from nilearn's cache
-(`~/nilearn_data/fsaverage6`), or any folder laid out the same way. You need
+(`~/nilearn_data/fsaverage6`), any folder laid out the same way, or a FreeSurfer subject folder
+(`surf/lh.inflated`, `surf/lh.sulc`, ...) for a map on that subject's own surface. You need
 nibabel; nilearn only if the mesh still has to be downloaded. `threshold=`
 leaves the grey surface wherever |value| is under it.
+
+The sulci show through the data: `sulc=` (0 to 1, default 0.5) is how much they darken it; 0 gives flat
+colours, 1 the same shading as the bare grey surface.
 
 `parcellation=` outlines an atlas over the map, in white under the `sig` border:
 
