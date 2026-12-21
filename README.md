@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo_dark.png">
-    <img src="docs/logo.png" width="260" alt="pyseg">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MathisFleury/pyseg/main/docs/logo_dark.png">
+    <img src="https://raw.githubusercontent.com/MathisFleury/pyseg/main/docs/logo.png" width="260" alt="pyseg">
   </picture>
 </p>
 
@@ -51,11 +51,11 @@ PDF, outlines as vector lines.
 ## Install
 
 ```sh
-pip install "pyseg[ggplot,surface] @ git+https://github.com/MathisFleury/pyseg"
+pip install "pyseg-brain[ggplot,surface]"
 ```
 
 `[ggplot]` adds the plotnine layer, `[surface]` the vertex-wise maps (nibabel, nilearn);
-`pip install git+https://github.com/MathisFleury/pyseg` alone is the core.
+`pip install pyseg-brain` alone is the core. It imports as `pyseg`.
 
 ## Quick start
 
@@ -138,9 +138,9 @@ p = (ggplot(df, aes("x", "y", group="ring"))
 p.save("ggplot_facets.pdf", width=10, height=4)
 ```
 
-![overview](examples/overview.png)
+![overview](https://raw.githubusercontent.com/MathisFleury/pyseg/main/examples/overview.png)
 
-The guide covers the rest: [`docs/guide.md`](docs/guide.md).
+The guide covers the rest: [`docs/guide.md`](https://github.com/MathisFleury/pyseg/blob/main/docs/guide.md).
 
 ## Credits
 

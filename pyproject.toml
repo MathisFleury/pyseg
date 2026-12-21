@@ -3,8 +3,8 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pyseg"
-version = "0.4"
+name = "pyseg-brain"
+version = "0.5"
 description = "ggseg-style brain plots for Python, with significance outlines that stay on top"
 readme = "README.md"
 license = "MIT"
@@ -24,6 +24,7 @@ surface = ["nibabel", "nilearn"]
 
 [project.urls]
 Source = "https://github.com/MathisFleury/pyseg"
+Documentation = "https://github.com/MathisFleury/pyseg/blob/main/docs/guide.md"
 
 [tool.setuptools.packages.find]
 include = ["pyseg*"]

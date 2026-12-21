@@ -7,7 +7,7 @@ authors:
     given-names: Mathis
     affiliation: Institut Pasteur
     # orcid: "https://orcid.org/XXXX-XXXX-XXXX-XXXX"
-version: "0.4"
+version: "0.5"
 license: MIT
 repository-code: "https://github.com/MathisFleury/pyseg"
 keywords: [neuroimaging, brain, atlas, ggseg, plotting, freesurfer]
